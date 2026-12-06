@@ -28,7 +28,7 @@ npm run build    # production files in dist/
 - `public/models/`: runtime GLB models
 
 ## 3D portfolio
-All the models below, with rigs and motions, can be explored in 3D at https://9jarescue.app/portfolio.html (`portfolio.html`, `src/portfolio/`). Thumbnails: `node tools/portfolio-thumbs.mjs` with the dev server running on port 5181.
+All the models below, with rigs and motions, can be explored in 3D at https://9jarescue.app/portfolio.html (`portfolio.html`, `src/portfolio/`). Thumbnails: `node tools/portfolio-thumbs.mjs` with the dev server running on port 5181. Arm clean-up data: `node tools/portfolio-rigfix.mjs` (re-run when a character changes).
 
 ## Asset register
 | Asset | File | Size | Height | Skeleton | Clips | In game |
