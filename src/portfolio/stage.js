@@ -8,7 +8,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MOTIONS } from './catalog.js';
-import { separateArms, applyPatch } from './rigfix.js';
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -78,7 +77,7 @@ function inPlace(clip) {
 }
 
 // ---- stage ---------------------------------------------------------------
-const CLAY = new THREE.MeshStandardMaterial({ color: 0xd9cbb0, roughness: 0.62, metalness: 0.0, side: THREE.DoubleSide });
+const CLAY = new THREE.MeshStandardMaterial({ color: 0xd9cbb0, roughness: 0.62, metalness: 0.0 });
 const WIRE = new THREE.MeshBasicMaterial({ color: 0xf2c443, wireframe: true, transparent: true, opacity: 0.55 });
 const GHOST = new THREE.MeshStandardMaterial({ color: 0x9fd6b0, roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false });
 
@@ -101,9 +100,6 @@ function floorMaterial() {
       }`,
   });
 }
-
-// big motions used to find where arm and body tear apart (rigfix.js)
-const TEAR_TEST = ['bar', 'rope', 'punch', 'throw', 'swim', 'climb', 'slash', 'kick', 'shoot', 'walk', 'run', 'jump', 'tread', 'knock', 'fall', 'ride', 'sit', 'crouchWalk', 'crouchIdle', 'idle'];
 
 export class Stage {
   constructor(canvas, { transparent = false, controls = true, autoRotate = true, dpr = 2 } = {}) {
@@ -201,27 +197,7 @@ export class Stage {
       this.skeleton.renderOrder = 10;
       this.scene.add(this.skeleton);
       this.joints = this.makeJoints(root);
-      if (!gltf.scene.userData.armsSeparated) {
-        gltf.scene.userData.armsSeparated = true;
-        const t0 = performance.now();
-        let patch = null;
-        if (!this.computeRigfix) {
-          try { const r = await fetch(`portfolio/rigfix/${asset.id}.json`); if (r.ok) patch = await r.json(); } catch { /* worked out below */ }
-        }
-        if (patch) applyPatch(root, patch);
-        else {
-          const clips = [];
-          for (const k of TEAR_TEST) { const a = await this.clipFor(k); if (a) clips.push(a.getClip()); }
-          patch = separateArms(root, clips);
-          this.lastPatch = patch;
-        }
-        if (token !== this._token) return null;
-        // what shows through a gap left where hand and hip were joined is the
-        // inside of the clothes, not the background
-        root.traverse((o) => { if (o.isSkinnedMesh) for (const mt of [].concat(o.material)) mt.side = THREE.DoubleSide; });
-        if (window.__rigfix) window.__rigfix.push([asset.id, Math.round(performance.now() - t0)]);
-      }
-      await this.play(motion, 0);
+      if (asset.animated) await this.play(motion, 0);
       // the motions keep the hips over the origin: centre the posed body again
       this.mixer.update(0);
       root.updateMatrixWorld(true);

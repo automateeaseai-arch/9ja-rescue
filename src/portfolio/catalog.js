@@ -12,7 +12,10 @@ export const GROUPS = [
   { id: 'valley', name: 'River Valley', blurb: 'The southern rainforest: plantation compound, stilt houses, cliffs and caves.' },
 ];
 
-const C = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: true });
+// Captives and hostiles were modelled with their hands on their hips (arm and
+// body are one surface), so moving the arms tears their clothes: they are
+// shown in their modelled pose with the rig; only the heroes play motions.
+const C = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: true, animated: group === 'heroes' });
 const P = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: false });
 
 export const ASSETS = [

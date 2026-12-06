@@ -101,7 +101,7 @@ async function boot() {
     <div class="section-head">
       <p class="eyebrow">Motion &amp; rig lab</p>
       <h2>One skeleton. <span class="gold">${rigged} bodies.</span> ${MOTIONS.length} moves.</h2>
-      <p class="muted">Every character is auto-rigged on the same 24-bone skeleton, so each motion is retargeted onto anyone at run time (rotations only, hip height scaled). Pick a body, pick a move, switch on the x-ray to see the rig.</p>
+      <p class="muted">Every character is auto-rigged on the same 24-bone skeleton, and each motion is retargeted onto the heroes at run time (rotations only, hip height scaled). Pick a hero, pick a move, switch on the x-ray to see the rig.</p>
     </div>
     <div class="lab-grid">
       <div class="lab-stage">
@@ -114,7 +114,7 @@ async function boot() {
       </div>
       <div class="lab-side">
         <h3>Body</h3>
-        <div class="avatars" id="avatars">${ASSETS.filter((a) => a.rigged).map((a) => `<button data-id="${a.id}" title="${a.name}" class="${a.id === 'fsoldier' ? 'on' : ''}"><img src="${thumb(a)}" alt="${a.name}" loading="lazy"/></button>`).join('')}</div>
+        <div class="avatars" id="avatars">${ASSETS.filter((a) => a.animated).map((a) => `<button data-id="${a.id}" title="${a.name}" class="${a.id === 'fsoldier' ? 'on' : ''}"><img src="${thumb(a)}" alt="${a.name}" loading="lazy"/></button>`).join('')}</div>
         <h3>Motion</h3>
         <div class="motions" id="motions">${MOTIONS.map((m) => `<button data-k="${m.key}" class="${m.key === 'idle' ? 'on' : ''}"><span>${m.name}</span><small>${m.tag}</small></button>`).join('')}</div>
       </div>
@@ -131,7 +131,7 @@ async function boot() {
         ['01', 'Reference sheets', 'Front, side and back turnarounds for every character, and reference photos of real Nigerian places for the scenery.'],
         ['02', 'AI 3D generation', 'Meshy turns each sheet into a textured model. Props and scenery come from written briefs, with PBR maps on the landscape pieces.'],
         ['03', 'Auto-rig', 'Every person gets the same 24-bone skeleton, plus walk and run cycles.'],
-        ['04', 'Motion library', `Combat, stealth, climbing, swimming and air-drop clips are made once and shared by all ${rigged} characters.`],
+        ['04', 'Motion library', `Combat, stealth, climbing, swimming and air-drop clips are made once and shared by every hero.`],
         ['05', 'Mobile squeeze', 'Centred, measured in metres, WebP textures and compressed geometry: the whole set went from 41.6 MB to 17.3 MB, so it loads on slow phone connections.'],
       ].map(([n, h, p]) => `<li class="step"><span class="n">${n}</span><div><h3>${h}</h3><p>${p}</p></div></li>`).join('')}
     </ol>
@@ -160,7 +160,7 @@ async function boot() {
         </div>
         <button class="v-nav prev" id="vPrev" aria-label="Previous asset">‹</button>
         <button class="v-nav next" id="vNext" aria-label="Next asset">›</button>
-        <div class="timeline rig-only" id="vTimeline"><button id="vPlay" aria-label="Pause">❚❚</button><div class="bar" id="vBar"><i id="vFill"></i></div><button id="vSpeed">1×</button></div>
+        <div class="timeline anim-only" id="vTimeline"><button id="vPlay" aria-label="Pause">❚❚</button><div class="bar" id="vBar"><i id="vFill"></i></div><button id="vSpeed">1×</button></div>
       </div>
       <aside class="v-info">
         <button class="v-close" data-close aria-label="Close">✕</button>
@@ -168,7 +168,7 @@ async function boot() {
         <h2 id="vName"></h2>
         <p class="muted" id="vRole"></p>
         <dl class="specs" id="vSpecs"></dl>
-        <div class="rig-only">
+        <div class="anim-only">
           <h3>Motions</h3>
           <div class="motions compact" id="vMotions">${MOTIONS.map((m) => `<button data-k="${m.key}"><span>${m.name}</span></button>`).join('')}</div>
         </div>
@@ -308,6 +308,7 @@ function setupViewer(meta) {
   async function load(id) {
     const a = byId[id]; const st = ensure();
     el.classList.toggle('rigged', a.rigged);
+    el.classList.toggle('animated', !!a.animated);
     $('#vGroup').textContent = GROUPS.find((g) => g.id === a.group).name;
     $('#vName').textContent = a.name;
     $('#vRole').textContent = a.role;
@@ -328,7 +329,7 @@ function setupViewer(meta) {
       a.rigged ? ['Bones', s.bones] : ['Height', `${st.size.y.toFixed(2)} m`],
       ['Texture', s.texture ? `${s.texture} px WebP` : '—'],
       ['File', m.bytes ? `${(m.bytes / 1024).toFixed(0)} KB` : '—'],
-      ...(a.rigged ? [['Height', `${st.size.y.toFixed(2)} m`], ['Motions', MOTIONS.length]] : [['Footprint', `${st.size.x.toFixed(1)} × ${st.size.z.toFixed(1)} m`]]),
+      ...(a.rigged ? [['Height', `${st.size.y.toFixed(2)} m`], ['Motions', a.animated ? MOTIONS.length : 'Pose + rig']] : [['Footprint', `${st.size.x.toFixed(1)} × ${st.size.z.toFixed(1)} m`]]),
     ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
     markMotion(st.currentKey);
     // warm the neighbours
