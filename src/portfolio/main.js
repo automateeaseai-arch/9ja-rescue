@@ -35,6 +35,8 @@ async function shotMode(id) {
 
 // ---------------------------------------------------------------------------
 async function boot() {
+  // Opened inside the installed game app (landscape), let the phone turn upright.
+  try { screen.orientation?.lock?.('any')?.catch?.(() => {}); } catch { /* not supported */ }
   let meta = {};
   try { meta = await (await fetch('portfolio/meta.json')).json(); } catch { /* sizes shown when measured */ }
   const rigged = ASSETS.filter((a) => a.rigged).length;
