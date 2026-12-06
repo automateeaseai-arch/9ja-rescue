@@ -27,6 +27,9 @@ npm run build    # production files in dist/
 - `src/input.js`: keyboard, mouse and touch controls
 - `public/models/`: runtime GLB models
 
+## 3D portfolio
+All the models below, with rigs and motions, can be explored in 3D at https://9jarescue.app/portfolio.html (`portfolio.html`, `src/portfolio/`). Thumbnails: `node tools/portfolio-thumbs.mjs` with the dev server running on port 5181.
+
 ## Asset register
 | Asset | File | Size | Height | Skeleton | Clips | In game |
 |---|---|---|---|---|---|---|

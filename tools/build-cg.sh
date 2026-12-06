@@ -12,6 +12,7 @@ VITE_AUTH=device VITE_PORTAL=cg npx vite build --outDir "$OUT" --emptyOutDir
 cd "$OUT"
 # Our website's own pages and the offline copy don't belong in the upload.
 rm -f sw.js about.html privacy.html manifest.webmanifest CNAME admin.html
+rm -rf portfolio   # the 3D portfolio is on our own site only
 python3 -I - <<'EOF'
 import re
 h = open('index.html').read()
