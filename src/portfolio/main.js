@@ -89,7 +89,7 @@ async function boot() {
       <p class="muted">Heroes in motion, the shared rig, vehicles and scenery, then the same assets at work in the game, running in a phone's browser.</p>
     </div>
     <div class="reel-frame reveal">
-      <video id="reelVideo" playsinline muted preload="none" poster="portfolio/reel-poster.jpg" aria-label="9ja Rescue showreel">
+      <video id="reelVideo" playsinline preload="none" poster="portfolio/reel-poster.jpg" aria-label="9ja Rescue showreel">
         <source src="portfolio/reel.mp4" type="video/mp4" />
       </video>
       <button class="reel-play" id="reelPlay" aria-label="Play the showreel"><i></i><span>Play showreel</span></button>
@@ -493,7 +493,8 @@ function setupReel() {
   if (!v) return;
   play.addEventListener('click', () => {
     v.controls = true; play.classList.add('gone');
-    v.play().catch(() => {});
+    v.muted = false; v.volume = 0.8;
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
   });
   v.addEventListener('ended', () => { play.classList.remove('gone'); v.controls = false; v.load(); });
   // pause when scrolled away
