@@ -47,7 +47,7 @@ async function boot() {
   <div class="grain"></div>
   <header class="nav" id="nav">
     <a class="brand" href="#top"><img src="ui/logo.webp" alt="9ja Rescue" /><span>3D Portfolio</span></a>
-    <nav class="links"><a href="#assets">Assets</a><a href="#lab">Motion &amp; Rig</a><a href="#pipeline">Pipeline</a></nav>
+    <nav class="links"><a href="#reel">Showreel</a><a href="#assets">Assets</a><a href="#lab">Motion &amp; Rig</a><a href="#pipeline">Pipeline</a></nav>
     <a class="cta small" href="./">Play the game <i>→</i></a>
   </header>
 
@@ -81,6 +81,20 @@ async function boot() {
   </section>
 
   <div class="marquee" aria-hidden="true"><div class="track">${marquee()}</div></div>
+
+  <section class="section reel" id="reel">
+    <div class="section-head">
+      <p class="eyebrow">Showreel</p>
+      <h2>See it <span class="gold">move.</span></h2>
+      <p class="muted">Heroes in motion, the shared rig, vehicles and scenery, then the same assets at work in the game, running in a phone's browser.</p>
+    </div>
+    <div class="reel-frame reveal">
+      <video id="reelVideo" playsinline muted preload="none" poster="portfolio/reel-poster.jpg" aria-label="9ja Rescue showreel">
+        <source src="portfolio/reel.mp4" type="video/mp4" />
+      </video>
+      <button class="reel-play" id="reelPlay" aria-label="Play the showreel"><i></i><span>Play showreel</span></button>
+    </div>
+  </section>
 
   <section class="section" id="assets">
     <div class="section-head">
@@ -185,6 +199,7 @@ async function boot() {
   setupViewer(meta);
   setupHero();
   setupLab();
+  setupReel();
 }
 
 function marquee() {
@@ -471,6 +486,18 @@ async function setupHero() {
       if (heroStage.current) nextAt = t + Math.max(2600, Math.min(5200, (heroStage.actions[k]?.getClip().duration || 2.6) * 1000 * 1.6));
     }
   };
+}
+
+function setupReel() {
+  const v = $('#reelVideo'), play = $('#reelPlay');
+  if (!v) return;
+  play.addEventListener('click', () => {
+    v.controls = true; play.classList.add('gone');
+    v.play().catch(() => {});
+  });
+  v.addEventListener('ended', () => { play.classList.remove('gone'); v.controls = false; v.load(); });
+  // pause when scrolled away
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting && !v.paused) v.pause(); }, { threshold: 0.2 }).observe(v);
 }
 
 function setupLab() {
