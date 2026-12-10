@@ -1,0 +1,386 @@
+{
+ "fsoldier": {
+  "tris": 15542,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 736940
+ },
+ "rifle": {
+  "tris": 9956,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 354956
+ },
+ "plane": {
+  "tris": 19663,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 432376
+ },
+ "obi": {
+  "tris": 15421,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 496708
+ },
+ "house": {
+  "tris": 5310,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 248616
+ },
+ "cave": {
+  "tris": 9242,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 248144
+ },
+ "n2": {
+  "tris": 15195,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 717352
+ },
+ "hunter": {
+  "tris": 15544,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 1203728
+ },
+ "scout": {
+  "tris": 12337,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 1212424
+ },
+ "msoldier": {
+  "tris": 15482,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 765348
+ },
+ "fvigilante": {
+  "tris": 15530,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 714192
+ },
+ "mvigilante": {
+  "tris": 15453,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 711380
+ },
+ "emeka": {
+  "tris": 15579,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 523772
+ },
+ "bisi": {
+  "tris": 15486,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 728660
+ },
+ "okafor": {
+  "tris": 15508,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 557452
+ },
+ "amaka": {
+  "tris": 15468,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 542680
+ },
+ "adeyemi": {
+  "tris": 15443,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 606656
+ },
+ "chioma": {
+  "tris": 15484,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 665100
+ },
+ "tunde": {
+  "tris": 15569,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 672452
+ },
+ "aisha": {
+  "tris": 15186,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 572344
+ },
+ "zainab": {
+  "tris": 15368,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 715472
+ },
+ "n1": {
+  "tris": 15488,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 693196
+ },
+ "n3": {
+  "tris": 15471,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 752180
+ },
+ "n4": {
+  "tris": 14644,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 717780
+ },
+ "n5": {
+  "tris": 15524,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 647984
+ },
+ "s1": {
+  "tris": 15485,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 639000
+ },
+ "s2": {
+  "tris": 15514,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 650936
+ },
+ "s3": {
+  "tris": 15566,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 631368
+ },
+ "s4": {
+  "tris": 15555,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 645960
+ },
+ "s5": {
+  "tris": 15554,
+  "bones": 24,
+  "texture": 1024,
+  "bytes": 612200
+ },
+ "cutlass": {
+  "tris": 5702,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 135736
+ },
+ "grenade": {
+  "tris": 3087,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 170160
+ },
+ "kit": {
+  "tris": 2989,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 130604
+ },
+ "parachute": {
+  "tris": 9974,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 492548
+ },
+ "glider": {
+  "tris": 7907,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 387236
+ },
+ "truck": {
+  "tris": 20095,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 597012
+ },
+ "bike": {
+  "tris": 15148,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 613508
+ },
+ "suv": {
+  "tris": 6083,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 297472
+ },
+ "van": {
+  "tris": 5444,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 254120
+ },
+ "inselberg": {
+  "tris": 20344,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 501984
+ },
+ "tor": {
+  "tris": 20549,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 480288
+ },
+ "boulders": {
+  "tris": 12416,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 281124
+ },
+ "ledge": {
+  "tris": 20662,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 513408
+ },
+ "gully": {
+  "tris": 15092,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 534976
+ },
+ "mudhut": {
+  "tris": 13899,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 570624
+ },
+ "hut": {
+  "tris": 4462,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 204344
+ },
+ "boulder": {
+  "tris": 3136,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 179848
+ },
+ "crate": {
+  "tris": 1322,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 80652
+ },
+ "drum": {
+  "tris": 1533,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 45668
+ },
+ "table": {
+  "tris": 1129,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 86768
+ },
+ "plantation": {
+  "tris": 7277,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 426584
+ },
+ "depot": {
+  "tris": 8178,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 373540
+ },
+ "mill": {
+  "tris": 5994,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 258060
+ },
+ "barn": {
+  "tris": 5054,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 314324
+ },
+ "stilt1": {
+  "tris": 8081,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 301460
+ },
+ "stilt2": {
+  "tris": 7331,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 328608
+ },
+ "canoe": {
+  "tris": 2855,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 93684
+ },
+ "cart": {
+  "tris": 3957,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 143352
+ },
+ "tree": {
+  "tris": 6261,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 270116
+ },
+ "overhang": {
+  "tris": 8221,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 348840
+ },
+ "cliff": {
+  "tris": 5816,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 138608
+ },
+ "arch": {
+  "tris": 8196,
+  "bones": 0,
+  "texture": 1024,
+  "bytes": 294596
+ },
+ "wall": {
+  "tris": 3095,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 150544
+ },
+ "stone": {
+  "tris": 2066,
+  "bones": 0,
+  "texture": 512,
+  "bytes": 49620
+ }
+}
