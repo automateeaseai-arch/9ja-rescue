@@ -83,6 +83,29 @@ export function createInput(canvas) {
   let joyId = null, joyX = 0, joyY = 0;
   const lookTouches = new Map();
 
+  // Auto-run (owner, 10 Dec, like PUBG): hold the stick pushed all the way in
+  // one direction for a second and the character keeps running that way after
+  // you let go. While running, the stick steers; dragging it back the other
+  // way (or a quick tap on the stick side) stops.
+  const LOCK_TIME = 1000;
+  let charge = null;      // { t0, x, y } while the stick is held fully out
+  let auto = null;        // { x, y } locked run direction (stick space)
+  let stopHold = false;   // stopped by dragging back: ignore the stick until released
+  let joyT0 = 0, joyMoved = 0;
+  const autoPill = document.getElementById('autorun');
+  function setAuto(dir) {
+    auto = dir;
+    autoPill && (autoPill.hidden = !auto);
+    joy.classList.toggle('locked', !!auto);
+    joy.classList.remove('charging');
+    if (!auto) charge = null;
+  }
+  function stopAuto() {
+    setAuto(null);
+    state.moveX = state.moveY = 0;
+    state.run = false;
+  }
+
   canvas.addEventListener('touchstart', (e) => {
     for (const t of e.changedTouches) {
       // Left-handed layout (Settings): the joystick side is the right half.
@@ -94,6 +117,7 @@ export function createInput(canvas) {
         joy.style.left = `${joyX}px`;
         joy.style.top = `${joyY}px`;
         joy.hidden = false;
+        joyT0 = performance.now(); joyMoved = 0;
       } else {
         lookTouches.set(t.identifier, { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, t0: performance.now() });
       }
@@ -109,9 +133,25 @@ export function createInput(canvas) {
         const len = Math.hypot(dx, dy);
         if (len > JOY_RADIUS) { dx *= JOY_RADIUS / len; dy *= JOY_RADIUS / len; }
         knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        joyMoved = Math.max(joyMoved, len);
+        const mag = Math.min(1, len / JOY_RADIUS);
+        const r = Math.hypot(dx, dy) || 1, ux = dx / r, uy = -dy / r;   // unit direction
+        if (stopHold) { state.moveX = state.moveY = 0; state.run = false; continue; }
+        if (auto) {
+          if (mag > 0.35) {
+            if (ux * auto.x + uy * auto.y < -0.5) { stopAuto(); stopHold = true; continue; }   // dragged back: stop
+            auto = { x: ux, y: uy };                                                          // steer
+          }
+          state.moveX = auto.x; state.moveY = auto.y; state.run = true;
+          continue;
+        }
         state.moveX = dx / JOY_RADIUS;
         state.moveY = -dy / JOY_RADIUS;
         state.run = len > JOY_RADIUS * 0.9;
+        // Held fully out in the same direction: charge up the auto-run lock.
+        if (len > JOY_RADIUS * 0.9) {
+          if (!charge || ux * charge.x + uy * charge.y < 0.9) { charge = { t0: performance.now(), x: ux, y: uy }; joy.classList.remove('charging'); void joy.offsetWidth; joy.classList.add('charging'); }
+        } else if (charge) { charge = null; joy.classList.remove('charging'); }
       } else if (lookTouches.has(t.identifier)) {
         const prev = lookTouches.get(t.identifier);
         state.lookDX += (t.clientX - prev.x) * 1.6;
@@ -127,9 +167,14 @@ export function createInput(canvas) {
       if (t.identifier === joyId) {
         joyId = null;
         joy.hidden = true;
+        joy.classList.remove('charging');
         knob.style.transform = 'translate(-50%, -50%)';
-        state.moveX = state.moveY = 0;
-        state.run = false;
+        // A quick tap on the stick side while auto-running also stops.
+        if (auto && joyMoved < 14 && performance.now() - joyT0 < 350) stopAuto();
+        stopHold = false;
+        charge = null;
+        if (auto) { state.moveX = auto.x; state.moveY = auto.y; state.run = true; }
+        else { state.moveX = state.moveY = 0; state.run = false; }
       }
       // A quick tap without dragging: pick what is under the finger.
       const lt = lookTouches.get(t.identifier);
@@ -202,7 +247,17 @@ export function createInput(canvas) {
     state,
     update() {
       state.fire = state.weapon === 'gun' && (touchFire || mouseFire || keys.has('KeyF'));
-      if (joyId !== null) return; // joystick owns movement while held
+      if (auto && document.body.classList.contains('in-menu')) stopAuto();
+      if (joyId !== null) {
+        // The lock engages after a second held out, even without finger movement.
+        if (charge && !auto && performance.now() - charge.t0 >= LOCK_TIME) {
+          setAuto({ x: charge.x, y: charge.y });
+          state.moveX = auto.x; state.moveY = auto.y; state.run = true;
+          navigator.vibrate?.(25);
+        }
+        return; // joystick owns movement while held
+      }
+      if (auto) { state.moveX = auto.x; state.moveY = auto.y; state.run = true; return; }
       state.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
       state.moveY = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
       state.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -213,6 +268,9 @@ export function createInput(canvas) {
       return d;
     },
     setWeapon,
+    // Driving, the air drop, pause or being knocked out end the auto-run.
+    cancelAutoRun() { if (auto) stopAuto(); },
+    get autoRun() { return !!auto; },
     onWeapon(f) { listeners.push(f); },
     consumeKick() { const k = state.kick; state.kick = false; return k; },
     consumeTap() { const t = state.tap; state.tap = null; return t; },

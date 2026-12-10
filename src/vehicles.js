@@ -19,8 +19,12 @@ const TYPES = {
     turn: 0.75, wheelBase: 3.2, camDist: 8, camHeight: 2.4, seat: null, solidWidth: 0.95,
   },
   bike: {
-    url: 'models/vehicles/Motorbike.glb', scale: 1.15, maxSpeed: 19, boost: 25, reverse: 3, accel: 8, brake: 14,
+    // Owner, 10 Dec: "too fast, keep bumping into things": top speed 19 → 11 m/s
+    // (about 40 km/h; boost 25 → 14), smoother pick-up, steering that turns at a
+    // steady rate (gentler at speed) and an assist that brakes before obstacles.
+    url: 'models/vehicles/Motorbike.glb', scale: 1.15, maxSpeed: 11, boost: 14, reverse: 3, accel: 4.5, brake: 12,
     turn: 1.1, wheelBase: 1.45, camDist: 5, camHeight: 1.9, seat: { back: 0.1, up: 0.45 }, solidWidth: 0.45,
+    maxTurn: 1.5, steerCurve: 1.6, assist: true,
   },
 };
 const ENTER_RANGE = 3.2;
@@ -101,19 +105,57 @@ export function createVehicles({ scene, physics, player, hostiles, heightAt, wat
 
   function drive(v, dt, s) {
     const T = v.T;
-    const throttle = THREE.MathUtils.clamp(s.moveY, -1, 1);
-    const steerIn = THREE.MathUtils.clamp(s.moveX, -1, 1);
+    let throttle = THREE.MathUtils.clamp(s.moveY, -1, 1);
+    let steerIn = THREE.MathUtils.clamp(s.moveX, -1, 1);
+    if (T.steerCurve) {
+      // Pushing the stick to the side to steer keeps the throttle on (it used to
+      // ease off), and small pushes steer gently.
+      const mag = Math.min(1, Math.hypot(s.moveX, s.moveY));
+      if (s.moveY > -0.25 && mag > 0.3) throttle = mag;
+      steerIn = Math.sign(steerIn) * Math.abs(steerIn) ** T.steerCurve;
+    }
     const top = s.run ? T.boost : T.maxSpeed;
     // Throttle forward, brake then reverse backwards, coast to a stop otherwise.
     if (throttle > 0.05) v.speed = v.speed < 0 ? Math.min(0, v.speed + T.brake * dt) : Math.min(top * throttle, v.speed + T.accel * dt);
     else if (throttle < -0.05) v.speed = v.speed > 0 ? Math.max(0, v.speed - T.brake * dt) : Math.max(-T.reverse, v.speed - T.accel * 0.6 * dt);
     else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), 3 * dt);
     if (v.speed > top) v.speed = Math.max(top, v.speed - T.brake * dt);
-    v.steer = THREE.MathUtils.damp(v.steer, steerIn, 6, dt);
-    // Turning rate grows with speed (like real steering geometry), capped.
-    const turnRate = (v.speed / T.wheelBase) * v.steer * T.turn;
-    v.heading -= THREE.MathUtils.clamp(turnRate, -1.6, 1.6) * dt;
+    v.steer = THREE.MathUtils.damp(v.steer, steerIn, T.maxTurn ? 4 : 6, dt);
+    let turnRate;
+    if (T.maxTurn) {
+      // A steady turning rate once moving, a little gentler at top speed.
+      const moving = THREE.MathUtils.clamp(Math.abs(v.speed) / 2.5, 0, 1);
+      const fast = THREE.MathUtils.clamp(Math.abs(v.speed) / T.boost, 0, 1);
+      turnRate = Math.sign(v.speed) * moving * (1 - 0.35 * fast) * T.maxTurn * v.steer;
+    } else {
+      // Turning rate grows with speed (like real steering geometry), capped.
+      turnRate = THREE.MathUtils.clamp((v.speed / T.wheelBase) * v.steer * T.turn, -1.6, 1.6);
+    }
+    v.heading -= turnRate * dt;
     fwd.set(Math.sin(v.heading), 0, Math.cos(v.heading));
+    if (T.assist && v.speed > 2) avoid(v, dt);
+  }
+
+  // Obstacle assist: three rays ahead (centre and both sides) at the body's
+  // height; a wall, rock, tree or building inside the stopping distance slows
+  // the bike so it eases up to it instead of crashing. Slopes don't count.
+  const aRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  function avoid(v, dt) {
+    const T = v.T;
+    const stop = (v.speed * v.speed) / (2 * T.brake);
+    const reach = v.half.len + 1.2 + stop * 1.3;
+    const sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+    let near = Infinity;
+    for (const side of [0, 0.45, -0.45]) {
+      aRay.origin = { x: v.pos.x + sx * side, y: v.pos.y + 0.1, z: v.pos.z + sz * side };
+      aRay.dir = { x: fwd.x, y: 0, z: fwd.z };
+      const hit = physics.castRayAndGetNormal(aRay, reach, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, v.collider);
+      if (hit && hit.normal.y < 0.6) near = Math.min(near, hit.timeOfImpact);
+    }
+    if (near === Infinity) return;
+    const room = Math.max(0, near - v.half.len - 0.6);
+    const safe = Math.max(1.5, Math.sqrt(2 * T.brake * 0.8 * room));
+    if (v.speed > safe) v.speed = Math.max(safe, v.speed - T.brake * 1.5 * dt);
   }
 
   function move(v, dt) {

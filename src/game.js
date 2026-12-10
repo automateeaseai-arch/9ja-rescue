@@ -523,7 +523,7 @@ async function start() {
     updateCamp(dt);
     mission.update(dt, inp);
     popups.update(dt);
-    if (mission.paused) return;
+    if (mission.paused) { input.cancelAutoRun(); return; }
     hostiles.update(dt, player);
     combat.update(dt, inp);
     crouchBtn.classList.toggle('on', player.crouching);
@@ -536,6 +536,7 @@ async function start() {
     const gun = input.state.weapon === 'gun';
     const busy = !!vehicles.driving || airdrop.active || player.state.disabled;
     const swim = player.state.mode === 'swim';
+    if (busy) input.cancelAutoRun();
     const show = {
       'fire-btn': !busy && !swim, 'aim-btn': !busy && !swim && input.state.weapon !== 'cutlass', 'reload-btn': !busy && !swim && gun,
       'crouch-btn': !busy && !swim, 'throw-btn': !busy && !swim && grenades.count > 0,

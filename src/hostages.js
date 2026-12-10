@@ -106,6 +106,7 @@ export function createCaptives(scene, { heightAt, onDiscover, onFreed }) {
       u.sitW = 0;
     }
     trail.length = 0;
+    for (const o of units) o.td = null;
   }
 
   const followers = () => units.filter((u) => u.state === 'following').sort((a, b) => a.order - b.order);
@@ -117,13 +118,17 @@ export function createCaptives(scene, { heightAt, onDiscover, onFreed }) {
     if (last && Math.hypot(p.x - last.x, p.z - last.z) < 0.7) return;
     const d = last ? last.d + Math.hypot(p.x - last.x, p.z - last.z) : 0;
     trail.push({ x: p.x, y: p.y, z: p.z, d });
-    if (trail.length > 600) trail.shift();
+    if (trail.length > 3000) trail.shift();
   }
   const at = new THREE.Vector3();
   function trailPoint(dist) {
     // Point on the trail `dist` metres behind the newest point.
     if (!trail.length) return null;
-    const want = trail[trail.length - 1].d - dist;
+    return trailAt(trail[trail.length - 1].d - dist);
+  }
+  // Point at distance `want` along the trail (from where it was started).
+  function trailAt(want) {
+    if (!trail.length) return null;
     if (want <= trail[0].d) return at.set(trail[0].x, trail[0].y, trail[0].z);
     for (let i = trail.length - 1; i > 0; i--) {
       if (trail[i - 1].d <= want) {
@@ -132,6 +137,50 @@ export function createCaptives(scene, { heightAt, onDiscover, onFreed }) {
       }
     }
     return at.set(trail[0].x, trail[0].y, trail[0].z);
+  }
+
+  // The trail distance nearest to a point (where a captive joins the trail).
+  function nearestOnTrail(p, upTo) {
+    let best = Infinity, bd = trail[0].d;
+    for (let i = trail.length - 1; i >= 0; i--) {
+      const q = trail[i];
+      if (q.d > upTo) continue;
+      const dd = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2;
+      if (dd < best) { best = dd; bd = q.d; }
+    }
+    return bd;
+  }
+
+  // Walk along the player's own path, point by point, so a captive goes
+  // round every corner and through every door the player used instead of
+  // cutting straight across into walls (owner, 10 Dec). `u.td` is how far
+  // along the trail they are; they move up to `wantD`, one gap behind.
+  const prev = new THREE.Vector3();
+  function followTrail(u, wantD, dt) {
+    if (u.td == null || u.td < trail[0].d - 0.01) {
+      // Join the trail at the point nearest to them (a short straight walk).
+      u.td = nearestOnTrail(u.model.position, wantD);
+      u.joining = true;
+    }
+    if (u.joining) {
+      const p = trailAt(u.td);
+      if (walkTo(u, p, dt, 0) < 0.35) u.joining = false;
+      return;
+    }
+    const lag = wantD - u.td;
+    const goal = lag > 0.15 ? (lag > 4 ? RUN_SPEED : WALK_SPEED) : 0;
+    u.speed = THREE.MathUtils.damp(u.speed, goal, 8, dt);
+    prev.copy(u.model.position);
+    u.td = Math.max(u.td, Math.min(wantD, u.td + u.speed * dt));   // never backwards
+    const p = trailAt(u.td);
+    u.model.position.set(p.x, heightAt(p.x, p.z, Math.max(p.y, prev.y) + 0.5), p.z);
+    const dx = p.x - prev.x, dz = p.z - prev.z;
+    if (u.speed > 0.2 && dx * dx + dz * dz > 1e-6) {
+      const yaw = Math.atan2(dx, dz);
+      let dy = yaw - u.model.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      u.model.rotation.y += dy * Math.min(1, dt * 12);
+    }
   }
 
   const delta = new THREE.Vector3();
@@ -171,13 +220,14 @@ export function createCaptives(scene, { heightAt, onDiscover, onFreed }) {
       }
       u.cover = danger ? 1.5 : Math.max(0, u.cover - dt);
       if (u.cover > 0) { u.speed = THREE.MathUtils.damp(u.speed, 0, 8, dt); return; }
-      const target = trailPoint(GAP * (k + 1)) ?? pp;
-      walkTo(u, target, dt, 0.3);
+      if (!trail.length) { walkTo(u, pp, dt, GAP); return; }
+      followTrail(u, trail[trail.length - 1].d - GAP * (k + 1), dt);
       // Far behind and out of danger: catch up along the trail.
       u.behind = u.model.position.distanceTo(pp) > 30 ? u.behind + dt : 0;
       if (u.behind > 5) {
-        const p = trailPoint(5 + GAP * k);
-        if (p) u.model.position.set(p.x, heightAt(p.x, p.z, p.y + 0.5), p.z);
+        const want = trail[trail.length - 1].d - 5 - GAP * k;
+        const p = trailAt(want);
+        if (p) { u.model.position.set(p.x, heightAt(p.x, p.z, p.y + 0.5), p.z); u.td = want; u.joining = false; }
         u.behind = 0;
       }
     });
@@ -227,6 +277,6 @@ export function createCaptives(scene, { heightAt, onDiscover, onFreed }) {
     free(u) { u.state = 'following'; u.order = order++; onFreed?.(u); },
     // Walk to `point`, then `onArrive(u)`.
     sendTo(u, point, onArrive) { u.state = 'boarding'; u.destination = { point: point.clone(), onArrive }; },
-    clearTrail() { trail.length = 0; },
+    clearTrail() { trail.length = 0; for (const o of units) o.td = null; },
   };
 }

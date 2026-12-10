@@ -92,36 +92,90 @@ export function createMission(ctx) {
     const hit = ctx.physics.castRay(downRay, 40, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
     return !!hit && g + 30 - hit.timeOfImpact > g + 0.6;
   }
-  function openSpot(p) {
-    if (p.id?.startsWith('kit-in')) p = { ...p, yHint: undefined };   // old saves: the inside kits move outdoors
-    if (p.yHint != null || !blocked(p.x, p.z)) return p;   // authored deck and cave spots stay
-    for (let r = 2; r <= 30; r += 2) {
-      for (let a = 0; a < 12; a++) {
-        const x = p.x + Math.cos(a * Math.PI / 6) * r, z = p.z + Math.sin(a * Math.PI / 6) * r;
-        if (!blocked(x, z)) return { ...p, x, z };
+  // Reachable (owner, 10 Dec: a guard boxed in by rocks and things inside
+  // huts stalled the game): the player must be able to walk there from open
+  // country by walking, without climbing: a flood fill over a 1.5 m grid from
+  // the spot has to get 36 m away without crossing a wall, fence or rock face
+  // (anything steeper than the player can walk up); deep water can be swum.
+  const QF = RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+  const sideRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+  // Something in the way between two cells: a wall, fence or rock face at
+  // knee height (walkable slopes don't count) or at chest height.
+  function wallBetween(ax, az, bx, bz, low, high) {
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    sideRay.dir = { x: dx / len, y: 0, z: dz / len };
+    sideRay.origin = { x: ax, y: low + 0.5, z: az };
+    const knee = ctx.physics.castRayAndGetNormal(sideRay, len, true, QF);
+    if (knee && knee.normal.y < 0.64) return true;
+    sideRay.origin = { x: ax, y: high + 0.9, z: az };
+    return !!ctx.physics.castRay(sideRay, len, true, QF);
+  }
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  function enclosed(x, z, { cell = 1.5, rings = 24, budget = 3000 } = {}) {
+    const key = (i, j) => (i + 128) * 512 + (j + 128);
+    const hs = new Map([[key(0, 0), ctx.surfaceAt(x, z)]]);
+    const buckets = Array.from({ length: rings + 1 }, () => []);
+    buckets[0].push([0, 0]);
+    let top = 0;
+    while (budget-- > 0) {
+      while (top >= 0 && !buckets[top].length) top--;
+      if (top < 0) return true;                       // nowhere left to go: shut in
+      const [i, j] = buckets[top].pop();
+      const ha = hs.get(key(i, j));
+      const ax = x + i * cell, az = z + j * cell;
+      for (const [di, dj] of DIRS) {
+        const ni = i + di, nj = j + dj, k = key(ni, nj);
+        if (hs.has(k)) continue;
+        const bx = x + ni * cell, bz = z + nj * cell;
+        const w = ctx.waterAt(bx, bz);
+        const hb = w && w.level - w.ground > 1.3 ? w.level : ctx.surfaceAt(bx, bz, ha + 1);
+        if (ha - hb > 1.3) continue;                  // too high to climb up into from there
+        if (wallBetween(ax, az, bx, bz, Math.min(ha, hb), Math.max(ha, hb))) continue;
+        hs.set(k, hb);
+        const ring = Math.max(Math.abs(ni), Math.abs(nj));
+        if (ring >= rings) return false;              // out in open country
+        buckets[ring].push([ni, nj]);
+        if (ring > top) top = ring;
       }
     }
-    return p;
+    return false;   // very winding ground: give it the benefit of the doubt
+  }
+  // Open spot for a pickup or a guard: dry, nothing solid there or overhead
+  // (no hut, house or rock roof), and reachable.
+  const solidHere = (x, z) => solidAt(x, ctx.surfaceAt(x, z) + 1, z);
+  const openHere = (x, z) => !blocked(x, z) && !solidHere(x, z) && !enclosed(x, z);
+  function nearestOpen(x, z, maxR = 40) {
+    if (openHere(x, z)) return [x, z];
+    for (let r = 1.5; r <= maxR; r += 1.5) {
+      const n = Math.max(8, Math.round(r * 2));
+      for (let a = 0; a < n; a++) {
+        const px = x + Math.cos(a / n * Math.PI * 2) * r, pz = z + Math.sin(a / n * Math.PI * 2) * r;
+        if (openHere(px, pz)) return [px, pz];
+      }
+    }
+    return null;
+  }
+  function openSpot(p) {
+    if (p.id?.startsWith('kit-in')) p = { ...p, yHint: undefined };   // old saves: the inside kits move outdoors
+    if (p.yHint != null) return p;   // authored deck and cave spots stay
+    const q = nearestOpen(p.x, p.z);
+    return q ? { ...p, x: q[0], z: q[1] } : p;
   }
 
-  // A guard post must be open ground (not inside a rock, wall or crate): a
-  // blocked post moves to the nearest free spot. Inside a building is fine.
+  // A guard post and both ends of a patrol must be open ground too: never in
+  // a rock, wall or crate, under a roof (inside a hut or house), or shut in
+  // by rocks (owner, 10 Dec).
   function solidAt(x, y, z) {
     let hit = false;
-    ctx.physics.intersectionsWithPoint({ x, y, z }, () => { hit = true; return false; }, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    ctx.physics.intersectionsWithPoint({ x, y, z }, () => { hit = true; return false; }, QF);
     return hit;
   }
   function freePost(r) {
     const [x, z, yaw] = r.post;
-    const bad = (px, pz) => ctx.waterAt(px, pz) || solidAt(px, ctx.surfaceAt(px, pz) + 1, pz);
-    if (!bad(x, z)) return r;
-    for (let d = 1; d <= 12; d += 1) {
-      for (let a = 0; a < 12; a++) {
-        const px = x + Math.cos(a * Math.PI / 6) * d, pz = z + Math.sin(a * Math.PI / 6) * d;
-        if (!bad(px, pz)) return { ...r, post: [px, pz, yaw], patrol: r.patrol };
-      }
-    }
-    return r;
+    const q = nearestOpen(x, z);
+    const out = { ...r, post: q ? [q[0], q[1], yaw] : r.post };
+    if (r.patrol) out.patrol = r.patrol.map(([px, pz]) => nearestOpen(px, pz) ?? [px, pz]);
+    return out;
   }
 
   // Where a pool entry is: 'valley', 'esc' (the escarpment road) or 'savanna'.
@@ -299,6 +353,12 @@ export function createMission(ctx) {
     Object.assign(combat.stats, { health: state.hp, mag: state.mag, reserve: state.reserve, reload: 0, burstLeft: 0, hurt: 0 });
     grenades.count = state.grenades;
     // Hostiles, pickups, captives, DSS van, vehicles.
+    // The physics world's search index is only refreshed by a physics step,
+    // and none has run before the first mission: without this every check
+    // below saw an empty world, so guards and pickups could end up in huts
+    // and rocks (owner, 10 Dec).
+    ctx.physics.propagateModifiedBodyPositionsToColliders();
+    ctx.physics.updateSceneQueries();
     setup.roster = setup.roster.map(freePost);
     hostiles.configure(setup.roster.map((r) => {
       const h = state.hostiles[r.id];
@@ -782,6 +842,8 @@ export function createMission(ctx) {
 
   return {
     blocked,
+    enclosed,
+    nearestOpen,
     freePost,
     siteName: (id) => siteOf(id).name,
     siteInfo: (id) => siteOf(id),

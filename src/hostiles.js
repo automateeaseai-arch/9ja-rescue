@@ -315,6 +315,15 @@ export function spawnHostiles(scene, opts = {}) {
   }
 
   // Walks the guard's capsule towards (tx, tz) at `speed`; returns distance left.
+  // Put a guard straight back at a spot (only done out of the player's way).
+  function warp(u, x, z) {
+    const y = heightAt(x, z);
+    u.body.setTranslation({ x, y: y + FOOT + 0.05, z }, true);
+    u.body.setNextKinematicTranslation({ x, y: y + FOOT + 0.05, z });
+    u.model.position.set(x, y, z);
+    u.goal = null; u.vy = 0; u.side = 0;
+  }
+
   function moveTowards(u, tx, tz, speed, dt) {
     const p = u.body.translation();
     let dx = tx - p.x, dz = tz - p.z;
@@ -323,6 +332,11 @@ export function spawnHostiles(scene, opts = {}) {
     // Sidestep for a moment if stuck against something.
     if (u.side) { const s = u.side > 0 ? 1 : -1; [dx, dz] = [dx * 0.4 + dz * s, dz * 0.4 - dx * s]; }
     const step = Math.min(speed * dt, d);
+    // Progress towards this target: a guard who gets nowhere for a while is
+    // stuck (shut in a hut or behind rocks after a chase; owner, 10 Dec).
+    if (u.goal?.x !== tx || u.goal?.z !== tz) u.goal = { x: tx, z: tz, best: d, t: 0 };
+    else if (d < u.goal.best - 0.5) { u.goal.best = d; u.goal.t = 0; }
+    else if (speed > 0) u.goal.t += dt;
     u.vy = Math.max(-20, u.vy - 18 * dt);
     controller.computeColliderMovement(u.collider, { x: dx * step, y: u.vy * dt, z: dz * step });
     const m = controller.computedMovement();
@@ -451,6 +465,7 @@ export function spawnHostiles(scene, opts = {}) {
       } else if (u.state === 'return') {
         speed = WALK;
         if (moveTowards(u, u.post.x, u.post.z, speed, dt) < 0.4) { u.state = 'guard'; speed = 0; }
+        else if (u.goal.t > 10 && dist > 25) { warp(u, u.post.x, u.post.z); u.state = 'guard'; speed = 0; }
       } else if (u.patrol && u.awareness < 0.3) {
         // Roaming: walk the beat, pausing at each end to look around.
         const [tx, tz] = u.patrol[u.beat];
@@ -461,6 +476,11 @@ export function spawnHostiles(scene, opts = {}) {
         } else {
           speed = WALK;
           if (moveTowards(u, tx, tz, speed, dt) < 0.6) { u.beat = 1 - u.beat; u.wait = 3; speed = 0; }
+          else if (u.goal.t > 10) {
+            // Can't get to this end of the beat: back to the post, or turn round.
+            if (dist > 25) warp(u, u.post.x, u.post.z);
+            u.beat = 1 - u.beat; u.goal = null; u.wait = 2;
+          }
         }
       } else {
         // On guard: slowly look left and right around their post's direction.
