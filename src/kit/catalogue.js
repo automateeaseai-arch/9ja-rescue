@@ -35,7 +35,7 @@ export const CATALOGUE = {
   Granite_Rock_Shelter: { file: 'sav/Granite_Rock_Shelter', scale: 6, collider: 'box', shrink: 0.8, pbr: true, tint: [1.35, 1.25, 1.12], lod: 12 },
   River_Boulders_Mossy: { file: 'sav/River_Boulders_Mossy', scale: 3, collider: 'box', shrink: 0.75, pbr: true, lift: 0.55, tint: [1.15, 1.1, 1.0], lod: 10 },
   Waterfall_Rock_Ledge: { file: 'sav/Waterfall_Rock_Ledge', scale: 5, collider: 'box', shrink: 0.85, pbr: true, lift: 0.45, tint: [1.25, 1.12, 0.98], lod: 12 },
-  Gully_Laterite_Bank: { file: 'sav/Gully_Laterite_Bank', scale: 4, collider: 'none', pbr: true, tint: [0.66, 0.52, 0.46], lod: 10 },
+  Gully_Laterite_Bank: { file: 'sav/Gully_Laterite_Bank', scale: 4, collider: 'trimesh', pbr: true, tint: [0.66, 0.52, 0.46], lod: 10 },
   Hut_Mud_Painted: { file: 'sav/Hut_Mud_Painted', scale: 2.6, collider: 'box', pbr: true, tint: [0.82, 0.8, 0.82], look: { grime: 0.3, moss: 0.05, streaks: 0.5 } },
   // Pieces from the savanna kit, reused here
   Boulder_Granite: { file: 'env/Boulder_Granite', scale: 1, collider: 'box', shrink: 1, rock: { tone: [1, 1, 1], moss: 0.15, lichen: 0.9 }, lod: 9 },
