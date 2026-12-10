@@ -21,6 +21,7 @@ import { buildCamp } from './camp.js';
 import { buildDss } from './dss.js';
 import { buildValley, prepareValley } from './valley/build.js';
 import { buildLand, createAtmosphere, VALLEY_ORIGIN } from './land.js';
+import { createOaks } from './oaks.js';
 import * as VL from './valley/layout.js';
 import { updateCulling } from './kit/chunks.js';
 import { treeAt } from './kit/crowns.js';
@@ -90,6 +91,12 @@ async function start() {
   const prepared = prepareValley();
   const land = buildLand(scene, physics, { valleyH: prepared.heightAt, phone: isPhone });
   world.landBuilt(land.height);
+  // Oak groves (owner's model), downloaded in the background and scattered by each mission.
+  const oaks = createOaks({
+    scene, physics, groundAt: land.height, waterAt: (x, z) => waterAt(x, z), roadXAt: land.roadXAt, phone: isPhone,
+    valley: { origin: VALLEY_ORIGIN, trailDist: prepared.shape.trailDist, compoundRect: prepared.shape.compoundRect },
+  });
+  oaks.ready.catch((err) => console.error(err));
   const atmosphere = createAtmosphere({ scene, world, phone: isPhone });
   let valley = null;
 
@@ -228,6 +235,11 @@ async function start() {
   mission = createMission({
     scene, camera, physics, player, combat, hostiles, captives, pickups, grenades, vehicles, airdrop, input, applyCharacter,
     onMenu: (where) => leavePlay(where),
+    scatterOaks: async (seed, avoid) => {
+      // Never hold a mission up for the trees: wait at most 20 s for the download.
+      const ok = await Promise.race([oaks.ready.catch(() => false), new Promise((r) => setTimeout(() => r(false), 20000))]);
+      if (ok) oaks.scatter(seed, avoid);
+    },
     getDss: () => dss, valleyReady: Promise.all([valleyReady, world.ready]), land, roadX, surfaceAt, waterAt, origin: VALLEY_ORIGIN, isTouch: input.isTouch,
     look: (y, p) => { yaw = y; pitch = p; },
   });
@@ -520,6 +532,7 @@ async function start() {
     const far = (isPhone ? 300 : 400) + alt * 2.6;
     if (Math.abs(camera.far - far) > 5) { camera.far = far; camera.updateProjectionMatrix(); }
     updateCulling(camera.position);
+    oaks.update(dt, camera.position);
     updateCamp(dt);
     mission.update(dt, inp);
     popups.update(dt);
@@ -577,7 +590,7 @@ async function start() {
   // Handy for debugging from the browser console.
   window.game = {
     scene, camera, player, physics, renderer, RAPIER,
-    captives, valley, land, surfaceAt, hostiles, combat, pickups, grenades, vehicles, airdrop, mission, input,
+    captives, valley, land, surfaceAt, oaks, hostiles, combat, pickups, grenades, vehicles, airdrop, mission, input,
     get aimLock() { return aimLock; },
     get dss() { return dss; },
     look(y, p) { yaw = y; pitch = p; },

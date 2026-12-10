@@ -19,6 +19,15 @@ export function addTreeShape(physics, x, z, y0, y1, r) {
       cells.get(k).push(t);
     }
   }
+  return t;
+}
+
+// Takes a shape added above out again (trees that move between missions).
+export function removeTreeShape(t) {
+  for (const list of cells.values()) {
+    const i = list.indexOf(t);
+    if (i >= 0) list.splice(i, 1);
+  }
 }
 
 // The tree shape containing point (x, y, z), grown by `pad`, or null.

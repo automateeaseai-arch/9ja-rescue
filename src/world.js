@@ -122,7 +122,7 @@ export function riverLevel(z) {
 
 // True where vegetation and rocks must not be placed: the road, the camp
 // track and the camp compound.
-function onRoad(x, z, margin = 0) {
+export function onRoad(x, z, margin = 0) {
   return (z > 4 && Math.abs(x - roadX(z)) < 2.6 + margin) ||
     distToTrack(x, z) < 2.2 + margin ||
     distToDssTrack(x, z) < 2.2 + margin ||

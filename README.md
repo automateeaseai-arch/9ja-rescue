@@ -125,6 +125,11 @@ The captive camp (`src/camp.js`) sits 80 m north-east of the village, reached by
 
 The DSS extraction point (`src/dss.js`) sits west of the village by a code-built river with rapids. Hostages following the player walk to the van's rear doors and board; once all have boarded the van drives off, then returns 15 s later. Each delivered hostage awards 5,000 RP (shown on the HUD only; not yet saved).
 
+## Downloaded assets (owner's uploads, no credits)
+| Asset | File | Details | Use |
+|---|---|---|---|
+| Mighty Oak Trees (3 oaks) | `public/models/env/Oak.glb` | 3,465,104 B (SHA256 `fbe563a5…0706`). Owner's download `mighty_oak_trees_compressed.glb` (10 Dec), converted from Draco to meshopt (`tools/redraco.mjs`, textures kept as downloaded: four 1024 px WebP maps) then `tools/oak-prep.mjs`: metres, base at the trunk, near copy (bark 3–4k + leaves 9–19k tris) and far copy (0.5k + 2–4k), each leaf card tagged with a random seed for colour | Up to 48 oaks (30 on phones) scattered per mission (`src/oaks.js`): groves of 1–4, random tree, turn, size and lean; leaf colour from green through yellow to brown with some leaves gone; leaves fall and drift on the breeze |
+
 ## River Valley kit
 Meshy text-to-3D (preview + refine, 30 credits each), compressed with `tools/opt.mjs` + `tools/squeeze.mjs` (1024 px WebP textures; 512 px for the cart and stone). Static, no rig. Placement and sizes live in `src/kit/catalogue.js`; see `docs/river-valley.md` for the reference mapping and credit ledger.
 

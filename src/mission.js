@@ -357,6 +357,13 @@ export function createMission(ctx) {
     // and none has run before the first mission: without this every check
     // below saw an empty world, so guards and pickups could end up in huts
     // and rocks (owner, 10 Dec).
+    // Oak groves, scattered afresh for each mission (the same for a Continue),
+    // clear of the captive site, DSS, the arrival, the captives and the player.
+    const dssAt = dssPos();
+    await ctx.scatterOaks?.(setup.seed, [
+      [site.x, site.z, site.r + 25], [dssAt.x, dssAt.z, 30], [setup.arrival.x, setup.arrival.z, 22], [pp.x, pp.z, 8],
+      ...setup.captives.map((c) => [c.x, c.z, 8]),
+    ]);
     ctx.physics.propagateModifiedBodyPositionsToColliders();
     ctx.physics.updateSceneQueries();
     setup.roster = setup.roster.map(freePost);
