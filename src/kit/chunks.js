@@ -41,6 +41,33 @@ export function clusterSimplify(geo, cells = 12) {
   return out;
 }
 
+// Cuts one big mesh (the ground) into squares, so the parts behind the camera
+// or beyond the view aren't drawn. The squares share the mesh's own data.
+export function splitMesh(mesh, size = 65) {
+  const geo = mesh.geometry, src = geo.index.array, p = geo.attributes.position, cells = new Map();
+  for (let i = 0; i < src.length; i += 3) {
+    const x = (p.getX(src[i]) + p.getX(src[i + 1]) + p.getX(src[i + 2])) / 3, z = (p.getZ(src[i]) + p.getZ(src[i + 1]) + p.getZ(src[i + 2])) / 3;
+    const k = Math.floor(x / size) + ',' + Math.floor(z / size);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(src[i], src[i + 1], src[i + 2]);
+  }
+  const group = new THREE.Group(), v = new THREE.Vector3(), box = new THREE.Box3();
+  for (const idx of cells.values()) {
+    const g = new THREE.BufferGeometry();
+    for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);
+    g.setIndex(idx);
+    box.makeEmpty();
+    for (const i of idx) box.expandByPoint(v.fromBufferAttribute(p, i));
+    g.boundingBox = box.clone();
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(g, mesh.material);
+    m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow;
+    group.add(m);
+  }
+  group.position.copy(mesh.position);
+  return group;
+}
+
 // items: [{ m: Matrix4, c?: Color }]. Returns the meshes created.
 // With `lo` (a low-detail geometry), cells beyond `loDist` use it instead.
 export function addInstanced(scene, geometry, material, items, { maxDist = 400, shadow = true, receive = true, lo = null, loDist = 70 } = {}) {

@@ -21,6 +21,9 @@ import { createMission } from './mission.js';
 import { SITES, RULES } from './config.js';
 import { buildCamp } from './camp.js';
 import { buildDss } from './dss.js';
+import { waterTime, waterMeshes } from './kit/water.js';
+import { createReflection } from './kit/reflect.js';
+import { createContactShadows } from './contact.js';
 import { buildValley, prepareValley } from './valley/build.js';
 import { buildLand, createAtmosphere, VALLEY_ORIGIN } from './land.js';
 import { createOaks } from './oaks.js';
@@ -72,9 +75,9 @@ async function start() {
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   // Phones render at a lower resolution and shadow detail to stay smooth.
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isPhone ? 1.25 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isPhone ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isPhone ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   installLook(renderer);
   setAnisotropy(Math.min(isPhone ? 4 : 8, renderer.capabilities.getMaxAnisotropy()));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -493,8 +496,40 @@ async function start() {
     }
 
     // Keep the sun's shadow area centred on the player.
-    sun.position.copy(player.position).add(sun.userData.offset);
-    sun.target.position.copy(player.position);
+    // Moved in whole shadow pixels: otherwise every edge shimmers on the run.
+    const cell = (sun.shadow.camera.right * 2) / sun.shadow.mapSize.x;
+    shAt.copy(player.position).applyQuaternion(shInv);
+    shAt.x = Math.round(shAt.x / cell) * cell; shAt.y = Math.round(shAt.y / cell) * cell;
+    shAt.applyQuaternion(shRot);
+    sun.position.copy(shAt).add(sun.userData.offset);
+    sun.target.position.copy(shAt);
+  }
+
+  // The sun's own left/up directions (it never turns).
+  const shAt = new THREE.Vector3();
+  const shRot = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(sun.userData.offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
+  const shInv = shRot.clone().invert();
+
+  // People out of sight aren't drawn (each is 15,000 triangles with moving bones).
+  const eye = new THREE.Frustum(), eyeM = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 1.7);
+  const skins = new WeakMap(), feet = [];
+  const contact = createContactShadows(scene);
+  function people() {
+    camera.updateMatrixWorld();
+    eye.setFromProjectionMatrix(eyeM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    feet.length = 0;
+    if (!airdrop.active && !vehicles.driving && player.state.mode === 'ground') feet.push(player.position);
+    for (const u of [...hostiles.units, ...captives.units]) {
+      if (!u.model) continue;
+      let list = skins.get(u.model);
+      if (!list) { list = []; u.model.traverse((o) => { if (o.isMesh) list.push(o); }); skins.set(u.model, list); }
+      ball.center.copy(u.model.position).y += 0.9;
+      const d = ball.center.distanceTo(camera.position), show = d < 12 || (d < camera.far * 0.8 && eye.intersectsSphere(ball));
+      for (const o of list) o.visible = show;
+      if (u.rifle && !show) u.rifle.visible = false;
+      if (show && d < 45 && u.model.visible && u.state !== 'down') feet.push(u.model.position);
+    }
+    contact.update(feet, surfaceAt, land.height, waterAt);
   }
 
   function resize() {
@@ -509,26 +544,35 @@ async function start() {
   // Settings: graphics quality (resolution and shadows) and camera speed.
   let lookSpeed = 1;
   // Keeps the game smooth by itself: when frames take too long the picture is
-  // drawn a little smaller, and sharpened again when there is time to spare.
-  let baseRatio = 1, autoK = 1, bestK = 1, frames = 0, spent = 0, easy = 0;
+  // drawn a little smaller. If that doesn't make the frames any quicker (the
+  // phone was busy with something else), full sharpness comes straight back
+  // and stays, because a blurry picture would be for nothing.
+  let baseRatio = 1, autoK = 1, frames = 0, spent = 0, trial = 0, settled = false, slow = 0;
+  const MIN_K = isPhone ? 0.75 : 0.6;
+  function setK(k) { autoK = k; renderer.setPixelRatio(baseRatio * k); resize(); }
   function autoQuality(dt) {
-    if (dt > 0.25) return;              // a pause or a tab switch, not a slow frame
+    if (settled || dt > 0.25) return;    // (over 0.25: a pause or a tab switch, not a slow frame)
     frames++; spent += dt;
-    if (spent < 1.5) return;
+    if (spent < 2.5) return;
     const ms = (spent / frames) * 1000;
     frames = spent = 0;
-    let k = autoK;
-    if (ms > 30) { bestK = Math.max(0.6, autoK - 0.01); k = Math.max(0.6, autoK - (ms > 45 ? 0.2 : 0.1)); easy = 0; }
-    else if (ms < 19 && autoK < bestK && ++easy > 3) { k = Math.min(bestK, autoK + 0.05); easy = 0; }
-    // Still slow at the smallest size: shadows are redrawn every other frame.
-    renderer.shadowMap.autoUpdate = !(k <= 0.7);
-    if (k !== autoK) { autoK = k; renderer.setPixelRatio(baseRatio * k); resize(); }
+    if (trial) {
+      if (ms > trial * 0.92) { settled = true; setK(1); return; }
+      trial = 0;
+    }
+    if (ms < 30) { slow = 0; return; }
+    if (++slow < 2) return;              // slow twice running, not a passing hiccup
+    if (autoK <= MIN_K) { settled = true; return; }
+    trial = ms;
+    setK(Math.max(MIN_K, autoK - 0.13));
   }
-  let odd = false;
+  let mirrorOn = false;
+  const reflection = createReflection({ renderer, scene, camera, waterAt, hide: () => [field.mesh, contact.mesh, ...waterMeshes] });
   settings.onChange((st) => {
-    const ratio = { low: isPhone ? 0.85 : 1, medium: isPhone ? 1.25 : 2, high: 2 }[st.graphics] ?? 1.25;
+    const ratio = { low: isPhone ? 1 : 1, medium: isPhone ? 1.5 : 2, high: isPhone ? 2.2 : 2 }[st.graphics] ?? 1.5;
     baseRatio = Math.min(devicePixelRatio, ratio);
-    autoK = 1; bestK = 1;
+    autoK = 1; settled = false; trial = slow = frames = spent = 0;
+    mirrorOn = st.graphics === 'high' || (!isPhone && st.graphics !== 'low');
     renderer.setPixelRatio(baseRatio);
     sun.castShadow = st.graphics !== 'low';
     resize();
@@ -537,25 +581,30 @@ async function start() {
 
   const clock = new THREE.Clock();
   const FIXED = 1 / 60;
-  let acc = 0;
+  function moveStep(h) {
+    airdrop.update(h, input);
+    vehicles.update(h, vehicleInput);
+    player.update(h, input, yaw - aimYawOff(), pitch + aimPitchOff());
+    physics.step();
+  }
   renderer.setAnimationLoop(() => {
     if (!playing) return;
     const real = clock.getDelta(), dt = Math.min(real, 0.1);
     if (!mission.paused) autoQuality(real);
-    if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = (odd = !odd);
     input.update();
-    acc += dt;
-    if (mission.paused) acc = 0;   // pause freezes the game (and the descent timer)
     sound.setGameActive(!mission.paused);
-    while (acc >= FIXED) {
-      airdrop.update(FIXED, input);
-      vehicles.update(FIXED, vehicleInput);
-      player.update(FIXED, input, yaw - aimYawOff(), pitch + aimPitchOff());
-      physics.step();
-      acc -= FIXED;
+    // Movement always covers exactly the time since the last picture, in equal
+    // steps of at most 1/30 s. (Fixed 1/60 s steps gave 2, 3, 2, 3 of them per
+    // picture on a phone: the runner jerked against the camera.)
+    if (!mission.paused && dt > 0) {
+      const n = Math.max(1, Math.ceil(dt * 30 - 0.05)), h = dt / n;
+      physics.timestep = h;
+      for (let i = 0; i < n; i++) moveStep(h);
     }
     updateScene(dt);
     updateCamera(dt);
+    people();
+    reflection.render(mirrorOn && !airdrop.active, dt, player.position);
     renderer.render(scene, camera);
   });
 
@@ -580,6 +629,7 @@ async function start() {
 
   function updateScene(dt, inp = input) {
     world.update(dt, player.position);
+    waterTime.value = (waterTime.value + dt) % 3600;
     if (valley) {
       // Far from the valley (e.g. in the savanna) it is hidden entirely.
       const p = player.position, o = VALLEY_ORIGIN;
@@ -662,7 +712,7 @@ async function start() {
   window.game = {
     scene, camera, player, physics, renderer, RAPIER, get autoK() { return autoK; },
     captives, valley, land, surfaceAt, oaks, field, hostiles, combat, pickups, grenades, vehicles, airdrop, mission, input,
-    get aimLock() { return aimLock; },
+    get aimLock() { return aimLock; }, people, reflect: () => { for (let i = 0; i < 9; i++) reflection.render(mirrorOn, 0.3, camera.position); },
     get dss() { return dss; },
     look(y, p) { yaw = y; pitch = p; },
     // Runs game logic without rendering, for automated tests.
@@ -672,6 +722,7 @@ async function start() {
         consumeThrow: () => { const t = !!move.throw; move.throw = false; return t; },
         consumeCrouch: () => { const c = !!move.crouch; move.crouch = false; return c; }, consumePunch: () => { const p = !!move.punch; move.punch = false; return p; },
         consumeKick: () => { const k = !!move.kick; move.kick = false; return k; } };
+      physics.timestep = FIXED;
       for (let i = 0; i < seconds * 60; i++) {
         airdrop.update(FIXED, idle);
         vehicles.update(FIXED, { state: move, consumeDrive: () => mission.takeDriveRequest() });

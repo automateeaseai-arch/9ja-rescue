@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { addFixedCollider } from '../world.js';
+import { splitMesh } from './chunks.js';
 import { groundArray, groundMix, TRIPLANAR } from './photo.js';
 
 // Ground shader: photographed soil, grass, red earth, forest litter and rock,
@@ -53,8 +54,9 @@ export function terrainMaterial() {
         float steep = smoothstep(0.86, 0.62, vGN.y);
         if (steep > 0.01) {
           vec3 side = triRock(vGround * 0.22, normalize(vGN), k.w > 0.45 ? 4.0 : 2.0);
+          if (k.w > 0.45) side *= vec3(1.16, 0.93, 0.72);   // sandstone, like the cliffs
           side *= 0.74 + 0.4 * tn(vec2(gp.x + gp.y, vGround.y * 5.0) * 0.6);
-          tex = mix(tex, side, steep); mean = mix(mean, vec3(0.392, 0.16, 0.09), steep);
+          tex = mix(tex, side, steep); mean = mix(mean, k.w > 0.45 ? vec3(0.392, 0.342, 0.287) : vec3(0.392, 0.16, 0.09), steep);
         }
         gLum = dot(tex, vec3(0.3, 0.6, 0.1));
         // The area's own painted tone shows through, plus broad light and dark patches.
@@ -66,7 +68,7 @@ export function terrainMaterial() {
         roughnessFactor = mix(1.0, 0.38, smoothstep(0.35, 1.0, vWet) * (0.6 + 0.4 * tn(gp * 0.6)));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float near = 1.0 - smoothstep(9.0, 26.0, length(vViewPosition));
-        if (near > 0.01) normal = bumpFrom(normal, sqrt(gLum), -vViewPosition, 0.05 * near);`);
+        if (near > 0.01) normal = bumpFrom(normal, sqrt(gLum), -vViewPosition, 0.032 * near);`);
   };
   return mat;
 }
@@ -127,7 +129,7 @@ export function buildTerrain(scene, physics, { size, step, bounds, heightAt, col
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, terrainMaterial());
   mesh.receiveShadow = true;
-  scene.add(mesh);
+  scene.add(splitMesh(mesh));
   addFixedCollider(physics, RAPIER.ColliderDesc.trimesh(pos, new Uint32Array(idx)), { x: 0, y: 0, z: 0 });
 
   function groundAt(x, z) {

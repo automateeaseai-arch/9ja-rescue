@@ -43,9 +43,9 @@ export function installLook(renderer) {
     vec3 fogDir = vFogRay / max( fogD, 0.001 );
     float fogT = clamp( fogD / fogFar, 0.0, 1.0 );
     // Soft from close by, complete at the far limit.
-    float fogFactor = mix( 1.0 - exp( - fogT * fogT * 2.6 ), 1.0, smoothstep( 0.82, 1.0, fogT ) );
+    float fogFactor = mix( 1.0 - exp( - fogT * fogT * 1.7 ), 1.0, smoothstep( 0.74, 1.0, fogT ) );
     float fogSun = pow( max( dot( fogDir, ${v(SUN_DIR)} ), 0.0 ), 6.0 );
-    vec3 fogC = fogColor * mix( vec3( 0.86, 0.95, 1.06 ), vec3( 1.25, 1.06, 0.8 ), fogSun * 0.8 + 0.2 );
+    vec3 fogC = fogColor * mix( vec3( 0.93, 0.97, 1.03 ), vec3( 1.25, 1.06, 0.8 ), fogSun * 0.8 + 0.2 );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogC, fogFactor );
   #endif`;
 }

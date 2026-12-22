@@ -9,56 +9,26 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { loadGlb } from './player.js';
 import {
-  DSS, groundHeight, riverX, riverLevel, RIVER_HALF_WIDTH, makeRandom, addFixedCollider,
+  DSS, FALLS, groundHeight, riverX, riverLevel, RIVER_HALF_WIDTH, makeRandom, addFixedCollider,
   bakeModel, placeCopies, rockCollider, makeGranite,
 } from './world.js';
 import { tarpMaterial, cloth } from './camp.js';
+import { waterMaterial, buildRiverStrip } from './kit/water.js';
 
-const time = { value: 0 };
 
 const W = (x, y, z) => new THREE.Vector3(DSS.x + x, groundHeight(DSS.x + x, DSS.z + z) + y, DSS.z + z);
 
 // Flowing water: a strip following the river, with moving ripples and
 // white water where it runs fast over rocks.
 function buildRiver(scene) {
-  const Z0 = -160, Z1 = 160, SEG = 160;
-  const geo = new THREE.PlaneGeometry(1, 1, 4, SEG);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5;            // 0..1 across
-    const v = pos.getY(i) + 0.5;            // 0..1 along
-    const z = Z1 - (Z1 - Z0) * v; // reversed so the surface faces up
-    const x = riverX(z) + (u - 0.5) * (RIVER_HALF_WIDTH + 1.5) * 2;
-    pos.setXYZ(i, x, riverLevel(z), z);
-  }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({
-    color: '#4f8f9a', roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.88,
-  });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform float uTime; varying vec3 vWaterPos;
-        float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        // Flow runs south (+z).
-        vec2 p = vWaterPos.xz * vec2(0.9, 0.35) - vec2(0.0, uTime * 1.6);
-        float rip = wn(p * 2.0) * 0.6 + wn(p * 5.0 + 3.0) * 0.4;
-        float foam = smoothstep(0.72, 0.9, wn(p * 3.0 + uTime * 0.3) * 0.7 + wn(vWaterPos.xz * 0.15) * 0.5);
-        vec3 col = mix(vec3(0.16, 0.36, 0.38), vec3(0.42, 0.66, 0.68), rip);
-        col = mix(col, vec3(0.93, 0.96, 0.95), foam * 0.85);
-        diffuseColor.rgb = col;
-        diffuseColor.a = mix(0.82, 1.0, foam);`);
+  const material = waterMaterial({ shallow: '#8fae9f', deep: '#2c5f5e', sky: '#c9d8de', opacity: 0.88, flowSpeed: 1.5 });
+  const strip = (z0, z1) => {
+    const pts = [], cum = [0];
+    for (let z = z0; z < z1 + 1.5; z += 2) { const q = Math.min(z, z1); pts.push({ x: riverX(q), z: q }); if (pts.length > 1) cum.push(cum[cum.length - 1] + 2); if (q === z1) break; }
+    buildRiverStrip(scene, { pts, cum }, { levelAt: (s, p) => riverLevel(p.z), halfWidthAt: () => RIVER_HALF_WIDTH + 0.6, groundAt: groundHeight, material, across: 8 });
   };
-  const water = new THREE.Mesh(geo, mat);
-  water.receiveShadow = true;
-  scene.add(water);
+  strip(-160, FALLS.lip - 0.9);
+  strip(FALLS.lip + 0.2, 160);
 }
 
 // Olive equipment cases with lids and latches (code-built, instanced).
@@ -171,7 +141,6 @@ export async function buildDss(scene, physics) {
     },
     get state() { return van3.state; },
     update(dt) {
-      time.value += dt;
       if (van3.state !== 'leaving') return;
       van3.speed = Math.min(14, van3.speed + 3 * dt);
       van3.pos.z -= van3.speed * dt;

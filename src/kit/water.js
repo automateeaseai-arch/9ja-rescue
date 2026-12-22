@@ -1,52 +1,119 @@
-// Water: flowing rivers and creeks, a calm wetland lake, a waterfall with
-// mist. Built in code so it moves (a Meshy model would be frozen).
+// Water: flowing rivers and creeks, lakes, and waterfalls (falls.js). Built in
+// code so it moves (a Meshy model would be frozen).
 import * as THREE from 'three';
-import { canvasTexture } from '../world.js';
 
 export const waterTime = { value: 0 };
+export const waterMeshes = [];   // every river, creek and lake surface
 
-// Shared water shader on top of MeshStandardMaterial: rippled normals for
-// sun glints, sky reflection at grazing angles, shallow edges see-through,
-// white water where it is shallow or fast.
+// One small repeating noise picture made at start-up, used by all water:
+// red/green = slope of the ripples, blue = their height, alpha = foam. A
+// picture (not a formula in the shader) stays smooth far away and is cheap.
+let noiseTex = null;
+export function waterNoise() {
+  if (noiseTex) return noiseTex;
+  const N = 256, hash = (x, y, s) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const layer = (x, y, per, s) => {
+    const X = (x / N) * per, Y = (y / N) * per, i = Math.floor(X), j = Math.floor(Y);
+    let f = X - i, g = Y - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
+    const h = (a, b) => hash((a + per) % per, (b + per) % per, s);
+    return (h(i, j) * (1 - f) + h(i + 1, j) * f) * (1 - g) + (h(i, j + 1) * (1 - f) + h(i + 1, j + 1) * f) * g;
+  };
+  const H = new Float32Array(N * N), data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    H[y * N + x] = layer(x, y, 6, 1) * 0.42 + layer(x, y, 13, 2) * 0.3 + layer(x, y, 29, 3) * 0.18 + layer(x, y, 61, 4) * 0.1;
+  }
+  const at = (x, y) => H[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = (y * N + x) * 4;
+    data[k] = 127.5 + THREE.MathUtils.clamp((at(x + 1, y) - at(x - 1, y)) * 9, -1, 1) * 127.5;
+    data[k + 1] = 127.5 + THREE.MathUtils.clamp((at(x, y + 1) - at(x, y - 1)) * 9, -1, 1) * 127.5;
+    data[k + 2] = THREE.MathUtils.clamp((at(x, y) - 0.2) / 0.6, 0, 1) * 255;
+    // Foam: thin webs between bubbles of clear water.
+    const w = 1 - Math.abs(layer(x, y, 11, 7) * 0.65 + layer(x, y, 23, 8) * 0.35 - 0.5) * 5;
+    data[k + 3] = THREE.MathUtils.clamp(w * 0.75 + layer(x, y, 47, 9) * 0.45 - 0.1, 0, 1) * 255;
+  }
+  noiseTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
+  noiseTex.minFilter = THREE.LinearMipmapLinearFilter;
+  noiseTex.magFilter = THREE.LinearFilter;
+  noiseTex.generateMipmaps = true;
+  noiseTex.anisotropy = 4;
+  noiseTex.needsUpdate = true;
+  return noiseTex;
+}
+
+// Flow map: the ripples are carried along the current for a moment, then
+// faded into a fresh copy, over and over. (Simply adding time × current
+// stretched them more every minute until the river looked like static.)
+export const FLOW_GLSL = `
+  uniform float uTime; uniform sampler2D uNoise;
+  vec4 flowTex(vec2 p, vec2 flow, float scale) {
+    float t = uTime * 0.42 + texture2D(uNoise, p * 0.013).b * 0.6;
+    float a = fract(t), b = fract(t + 0.5);
+    vec4 A = texture2D(uNoise, (p - flow * (a - 0.5) * 2.4) * scale + floor(t) * vec2(0.37, 0.61));
+    vec4 B = texture2D(uNoise, (p - flow * (b - 0.5) * 2.4) * scale + floor(t + 0.5) * vec2(0.37, 0.61) + 0.5);
+    return mix(A, B, abs(1.0 - 2.0 * a));
+  }`;
+
+// The mirror picture of the banks (reflect.js; computers and High graphics).
+export const mirror = { map: { value: null }, matrix: { value: new THREE.Matrix4() }, on: { value: 0 }, level: { value: 0 } };
+
+// Shared water shader on top of MeshStandardMaterial: ripples and foam that
+// travel with the current, sky (or real) reflections at low angles, clear
+// shallow edges, white water where it is shallow and fast.
 export function waterMaterial({ shallow = '#7fa59a', deep = '#2e5a57', sky = '#cfdde3', opacity = 0.9, flowSpeed = 1.0, ripple = 1.0, foam: foamAmt = 1.0 } = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.06, metalness: 0.0, transparent: true, depthWrite: false });
+  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.09, metalness: 0.0, transparent: true, depthWrite: false });
+  const rgb = (c) => `vec3(${new THREE.Color(c).toArray().map((v) => v.toFixed(3)).join(',')})`;
+  mat.customProgramCacheKey = () => `water${shallow}${deep}${sky}${opacity}|${flowSpeed}|${ripple}|${foamAmt}`;
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = waterTime;
+    Object.assign(shader.uniforms, { uTime: waterTime, uNoise: { value: waterNoise() }, uMirror: mirror.map, uMirrorM: mirror.matrix, uMirrorOn: mirror.on, uMirrorY: mirror.level });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aFlow;\nattribute float aShallow;\nvarying vec2 vFlow; varying float vShallow; varying vec3 vWW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow; vShallow = aShallow; vWW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime; varying vec2 vFlow; varying float vShallow; varying vec3 vWW;
-        float qh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float qn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(qh(i), qh(i + vec2(1, 0)), f.x), mix(qh(i + vec2(0, 1)), qh(i + vec2(1, 1)), f.x), f.y); }
-        float waves(vec2 p) {
-          vec2 off = vFlow * uTime * ${flowSpeed.toFixed(2)};
-          return qn(p * 0.9 - off) * 0.5 + qn(p * 2.3 - off * 1.4 + 7.0) * 0.3 + qn(p * 5.1 - off * 1.9 + 3.0) * 0.2;
-        }`)
+        varying vec2 vFlow; varying float vShallow; varying vec3 vWW;
+        uniform sampler2D uMirror; uniform mat4 uMirrorM; uniform float uMirrorOn, uMirrorY;
+        ${FLOW_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 wp = vWW.xz;
-        float w = waves(wp);
+        vec2 wp = vWW.xz, fl = vFlow * ${flowSpeed.toFixed(2)};
+        vec4 r1 = flowTex(wp, fl, 0.11), r2 = flowTex(wp + 13.7, fl * 1.25, 0.37);
+        float w = r1.b * 0.6 + r2.b * 0.4;
         vec3 viewDirW = normalize(cameraPosition - vWW);
-        float fres = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 4.0);
-        vec3 col = mix(vec3(${new THREE.Color(deep).toArray().map((v) => v.toFixed(3)).join(',')}), vec3(${new THREE.Color(shallow).toArray().map((v) => v.toFixed(3)).join(',')}), clamp(vShallow * 0.8 + w * 0.25, 0.0, 1.0));
-        col = mix(col, vec3(${new THREE.Color(sky).toArray().map((v) => v.toFixed(3)).join(',')}), fres * 0.45);
+        float wDist = length(cameraPosition - vWW);
+        // Ripples calm down with distance instead of glittering.
+        vec2 slope = ((r1.rg - 0.5) * 0.75 + (r2.rg - 0.5) * 0.6) * ${(0.95 * ripple).toFixed(2)} * (1.0 - 0.75 * smoothstep(12.0, 90.0, wDist));
+        vec3 wn = normalize(vec3(-slope.x, 1.0, -slope.y));
+        float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(viewDirW, wn), 0.0, 1.0), 5.0);
+        vec3 col = mix(${rgb(deep)}, ${rgb(shallow)}, clamp(vShallow * 0.75 + (w - 0.4) * 0.55, 0.0, 1.0));
+        col = mix(col, ${rgb(sky)}, clamp(fres, 0.0, 1.0) * 0.5);
         float speed = length(vFlow);
-        // White water only where it is both shallow and moving fast (rapids).
-        float rough = vShallow * smoothstep(0.6, 1.6, speed);
-        float foam = smoothstep(0.55, 0.85, w * 0.7 + rough * 0.6) * clamp(rough * 1.6, 0.0, 1.0);
-        foam *= ${foamAmt.toFixed(2)};
-        col = mix(col, vec3(0.9, 0.93, 0.92), foam * 0.85);
+        // White water over shallow fast stretches, a thin line along the
+        // banks, and flecks riding the current everywhere.
+        float rough = vShallow * smoothstep(0.6, 1.8, speed);
+        float web = r2.a * 0.65 + r1.a * 0.5;
+        float foam = smoothstep(1.0 - rough * 0.95, 1.18 - rough * 0.8, web + w * 0.22);
+        foam += smoothstep(0.8, 1.02, web) * smoothstep(0.35, 1.2, speed) * 0.5;
+        foam += smoothstep(0.55, 0.95, vShallow) * smoothstep(0.35, 0.8, web) * 0.35 * smoothstep(0.1, 0.5, speed);
+        foam = clamp(foam * ${foamAmt.toFixed(2)}, 0.0, 1.0);
+        col = mix(col, vec3(0.86, 0.9, 0.89), foam * 0.9);
         diffuseColor.rgb = col;
-        diffuseColor.a = clamp(mix(${opacity.toFixed(2)}, 0.55, vShallow * 0.6) + foam * 0.4 + fres * 0.15, 0.0, 1.0);`)
+        diffuseColor.a = clamp(mix(${opacity.toFixed(2)}, 0.42, vShallow * 0.75) + foam * 0.5 + fres * 0.3, 0.0, 1.0);
+        diffuseColor.a *= 1.0 - smoothstep(0.93, 1.0, vShallow) * 0.8;   // melts into the bank`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor + 0.22 * smoothstep(10.0, 80.0, wDist), 0.9, foam);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float e = 0.15;
-        float gx = waves(wp + vec2(e, 0.0)) - waves(wp - vec2(e, 0.0));
-        float gz = waves(wp + vec2(0.0, e)) - waves(wp - vec2(0.0, e));
-        vec3 wn = normalize(vec3(-gx * ${(1.6 * ripple).toFixed(2)}, 1.0, -gz * ${(1.6 * ripple).toFixed(2)}));
-        normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`);
+        normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', `
+        if (uMirrorOn > 0.0) {
+          vec4 mp = uMirrorM * vec4(vWW.x, uMirrorY, vWW.z, 1.0);
+          vec3 seen = texture2D(uMirror, mp.xy / mp.w + wn.xz * 0.07).rgb;
+          float near = 1.0 - smoothstep(1.2, 2.6, abs(vWW.y - uMirrorY));
+          outgoingLight = mix(outgoingLight, seen, clamp(fres * 0.85 + 0.12, 0.0, 0.9) * (1.0 - foam) * near * uMirrorOn);
+        }
+        #include <opaque_fragment>`);
   };
+  mat.userData.water = true;
   return mat;
 }
 
@@ -99,6 +166,7 @@ export function buildRiverStrip(scene, path, { levelAt, halfWidthAt, groundAt, m
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   mesh.renderOrder = 1;
+  waterMeshes.push(mesh);
   scene.add(mesh);
   return mesh;
 }
@@ -136,93 +204,7 @@ export function buildPond(scene, { x, z, rx, rz = rx, level, groundAt, material,
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   mesh.renderOrder = 1;
+  waterMeshes.push(mesh);
   scene.add(mesh);
   return mesh;
-}
-
-// Waterfall: a curtain of falling water from `top` to `bottom` (Vector3s at
-// the centre of the lip and the plunge point), `width` metres wide, with mist.
-export function buildWaterfall(scene, { top, bottom, width, rand }) {
-  const rows = 14, cols = 8;
-  const pos = [], uv = [], idx = [];
-  const out = new THREE.Vector3().subVectors(bottom, top).setY(0);
-  const outLen = out.length();
-  out.normalize();
-  const side = new THREE.Vector3(-out.z, 0, out.x);
-  for (let r = 0; r <= rows; r++) {
-    const v = r / rows;
-    // Water arcs out from the lip and falls (a parabola).
-    const y = THREE.MathUtils.lerp(top.y, bottom.y, v);
-    const fwd = Math.sqrt(v) * outLen;
-    for (let c = 0; c <= cols; c++) {
-      const u = c / cols - 0.5;
-      const spread = 1 + v * 0.35;
-      const p = top.clone().addScaledVector(out, fwd).addScaledVector(side, u * width * spread);
-      pos.push(p.x, y, p.z);
-      uv.push(c / cols, v);
-    }
-  }
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const a = r * (cols + 1) + c, b = a + 1, d = a + cols + 1, e = d + 1;
-      idx.push(a, d, b, b, d, e);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.3 });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = waterTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFallUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFallUv = uv;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform float uTime; varying vec2 vFallUv;
-        float fh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float fn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(fh(i), fh(i + vec2(1, 0)), f.x), mix(fh(i + vec2(0, 1)), fh(i + vec2(1, 1)), f.x), f.y); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 q = vec2(vFallUv.x * 26.0, vFallUv.y * 5.0 - uTime * 2.4);
-        float streak = fn(q) * 0.6 + fn(q * vec2(2.0, 3.0) + 5.0) * 0.4;
-        float edge = smoothstep(0.0, 0.12, vFallUv.x) * smoothstep(1.0, 0.88, vFallUv.x);
-        vec3 col = mix(vec3(0.62, 0.76, 0.74), vec3(0.97, 0.99, 0.98), smoothstep(0.35, 0.75, streak));
-        diffuseColor.rgb = col;
-        diffuseColor.a = edge * (0.55 + 0.45 * smoothstep(0.3, 0.7, streak)) * (0.75 + 0.25 * vFallUv.y);`);
-  };
-  const fall = new THREE.Mesh(geo, mat);
-  fall.renderOrder = 2;
-  scene.add(fall);
-
-  // Mist and spray: soft sprites drifting up from the plunge pool.
-  const mistTex = canvasTexture(64, (g, n) => {
-    const grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
-    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, n, n);
-  });
-  const count = 60;
-  const mp = new Float32Array(count * 3);
-  const seeds = [];
-  for (let i = 0; i < count; i++) seeds.push([rand() * 6.28, rand() * width * 0.7, rand()]);
-  const mgeo = new THREE.BufferGeometry();
-  mgeo.setAttribute('position', new THREE.BufferAttribute(mp, 3));
-  const mist = new THREE.Points(mgeo, new THREE.PointsMaterial({ map: mistTex, size: 2.6, transparent: true, depthWrite: false, opacity: 0.5, color: '#f4f7f6' }));
-  mist.frustumCulled = false;
-  scene.add(mist);
-  return (dt) => {
-    const t = waterTime.value;
-    for (let i = 0; i < count; i++) {
-      const [a, r, ph] = seeds[i];
-      const life = (t * 0.35 + ph) % 1;
-      mp[i * 3] = bottom.x + Math.cos(a + t * 0.1) * (r * 0.5 + life * 2.5);
-      mp[i * 3 + 1] = bottom.y + 0.2 + life * 4.5;
-      mp[i * 3 + 2] = bottom.z + Math.sin(a + t * 0.1) * (r * 0.5 + life * 2.5);
-    }
-    mgeo.attributes.position.needsUpdate = true;
-  };
 }

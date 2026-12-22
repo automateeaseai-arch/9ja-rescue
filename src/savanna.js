@@ -5,10 +5,11 @@
 // waterfall with spray and flocks of birds.
 import * as THREE from 'three';
 import { loadKit, place } from './kit/catalogue.js';
-import { buildWaterfall, waterTime } from './kit/water.js';
+import { waterTime } from './kit/water.js';
+import { buildCliff, buildFalls } from './kit/falls.js';
 import { groundHeight, riverX, riverLevel, RIVER_HALF_WIDTH, GULLY, gullyNear, gullyDepth, FALLS, DSS, makeRandom } from './world.js';
 
-const KIT = ['Granite_Inselberg', 'Granite_Rock_Shelter', 'River_Boulders_Mossy', 'Waterfall_Rock_Ledge',
+const KIT = ['Granite_Inselberg', 'Granite_Rock_Shelter', 'River_Boulders_Mossy',
   'Gully_Laterite_Bank', 'Hut_Mud_Painted', 'Rock_Arch_Tunnel', 'Boulder_Granite'];
 
 // Big granite domes: a ring on the skyline and two inside the savanna's edges.
@@ -23,7 +24,7 @@ export const SHELTERS = [{ x: -118, z: -30, yaw: 0.6 }, { x: 142, z: -12, yaw: -
 // Painted mud huts around the village edge (enterable).
 export const PAINTED_HUTS = [[-30, -20, 0.8], [40, -8, -1.2], [-36, 6, 1.6], [34, 22, -2.0], [-10, 32, 3.1], [-12, -36, 0.3]];
 
-export async function addSavanna(scene, physics, landReady) {
+export async function addSavanna(scene, physics, landReady, phone = false) {
   const rand = makeRandom(31);
   const K = await loadKit(KIT);
   // The open country beyond the savanna has its own height.
@@ -49,17 +50,19 @@ export async function addSavanna(scene, physics, landReady) {
     put('Boulder_Granite', [{ x: t.x, z: t.z, yaw: t.yaw + 0.3, s: [9, 2.2, 8], y: y + top - 0.9 }]);
   }
 
-  // Waterfall: dark stepped rock along the drop on both sides of the river.
+  // Waterfall: a carved cliff across the drop, the river pouring through a
+  // notch in it as three streams (kit/falls.js).
   const fz = FALLS.z, rx = riverX(fz);
-  const ledges = [];
-  for (const off of [-34, -26, -18, -10.5, 10.5, 18, 26, 34]) {
-    const x = rx + off;
-    ledges.push({ x, z: fz - 1.2, yaw: (rand() - 0.5) * 0.3, s: [1, 0.95 + rand() * 0.2, 1], y: h(x, fz + 4) - 0.8 });
-  }
-  put('Waterfall_Rock_Ledge', ledges);
-  const top = new THREE.Vector3(riverX(fz - 3), riverLevel(fz - 3) + 0.1, fz - 3);
-  const bottom = new THREE.Vector3(riverX(fz + 3.5), riverLevel(fz + 3.5) - 0.2, fz + 3.5);
-  const updateFalls = buildWaterfall(scene, { top, bottom, width: RIVER_HALF_WIDTH * 2 + 1, rand });
+  buildCliff(scene, physics, {
+    cx: rx, half: 40, back: fz - 6.5, channel: { u: 0, w: RIVER_HALF_WIDTH + 0.4, y: riverLevel(fz - 5) - 0.28 },
+    front: (u) => FALLS.lip - 1 + Math.sin(u * 0.21) * 0.8 * Math.min(1, Math.abs(u) / 9),
+    top: (u) => h(rx + u, fz - 5) + 0.25, base: (u) => h(rx + u, fz + 5) - 1.1, backY: (u) => h(rx + u, fz - 6.5),
+    step: phone ? 0.46 : 0.38,
+  });
+  buildFalls(scene, {
+    lip: new THREE.Vector3(rx, riverLevel(fz - 5) + 0.02, FALLS.lip), pool: riverLevel(fz + 6), phone,
+    chutes: [{ u: 0, w: 9.2, v0: 1.3, cover: 0.3 }, { u: -3, w: 3.4, v0: 1.9, cover: 0.68, lag: 0.25 }, { u: 0.9, w: 2.7, v0: 1.7, cover: 0.6, lag: 0.15 }, { u: 3.7, w: 1.7, v0: 2.0, cover: 0.62, lag: 0.3 }],
+  });
 
   // Red laterite banks lining the gully walls, facing into the gully.
   const banks = [];
@@ -103,7 +106,6 @@ export async function addSavanna(scene, physics, landReady) {
 
   const updateBirds = buildBirds(scene, rand);
   return (dt, playerPos) => {
-    if (Math.hypot(playerPos.x - top.x, playerPos.z - top.z) < 180) updateFalls(dt);
     updateBirds(dt, playerPos);
   };
 }

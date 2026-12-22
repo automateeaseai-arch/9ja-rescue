@@ -14,7 +14,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { DOORWAYS, cutDoorway, interiorGeometry, interiorMaterial, addRoomColliders } from './kit/doors.js';
 import { loadGlb } from './player.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clusterSimplify } from './kit/chunks.js';
+import { clusterSimplify, addInstanced, splitMesh } from './kit/chunks.js';
 
 export const WORLD_SIZE = 320;
 export const wind = { time: { value: 0 } };
@@ -92,7 +92,7 @@ export function gullyDepth(x, z) {
 }
 
 // The river drops off a rock step north of the village: a waterfall.
-export const FALLS = { z: -112, drop: 6 };
+export const FALLS = { z: -112, drop: 6, lip: -108.8 };   // lip: where the water leaves the rock
 function fallsStep(x, z) {
   if (z > -90) return 0;
   const across = 1 - THREE.MathUtils.smoothstep(Math.abs(x - riverX(z)), 26, 60);
@@ -121,6 +121,8 @@ export function groundHeight(x, z) {
 
 // Height of the river's water surface at a given z.
 export function riverLevel(z) {
+  // Level above and below the falls, with a clean drop between.
+  if (z > FALLS.z - 5 && z < FALLS.z + 6) z = z < FALLS.lip ? FALLS.z - 5 : FALLS.z + 6;
   return groundHeight(riverX(z), z) + 0.9;
 }
 
@@ -224,7 +226,7 @@ function buildGround(scene, physics) {
   geo.setAttribute('aMix', mixAttribute(colors));
   const mesh = new THREE.Mesh(geo, terrainMaterial());
   mesh.receiveShadow = true;
-  scene.add(mesh);
+  scene.add(splitMesh(mesh));
 
   const vertices = new Float32Array(pos.array);
   const indices = new Uint32Array(geo.index.array);
@@ -296,10 +298,10 @@ function cardMaterial(map, strength, stiffness, base, canopy = false) {
   }), strength, stiffness, base), { ao: canopy ? 0 : 0.45, canopy });
 }
 
-// An acacia's wood: a slightly bent trunk that forks into limbs spreading out
-// under the flat crown (unit height, tips at about 1.25). Shared by the
-// savanna and the open country.
-export function acaciaTrunkGeometry() {
+// An acacia's wood, grown as a fractal: the trunk forks into limbs, each limb
+// into smaller branches, those into twigs, all bending out and up to the flat
+// crown (unit height, tips at about 1.25). `far` = without the twigs.
+export function acaciaTrunkGeometry(far = false) {
   const parts = [];
   const limb = (from, to, r0, r1, sides) => {
     const d = new THREE.Vector3().subVectors(to, from), len = d.length();
@@ -311,16 +313,20 @@ export function acaciaTrunkGeometry() {
     g.translate(from.x, from.y, from.z);
     parts.push(g);
   };
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  limb(V(0, -0.06, 0), V(0.02, 0.1, 0), 0.4, 0.24, 9);
-  limb(V(0.02, 0.09, 0), V(0.1, 0.42, 0.04), 0.245, 0.2, 9);
-  limb(V(0.1, 0.41, 0.04), V(0.04, 0.72, 0.0), 0.205, 0.16, 8);
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.62 + 0.4, r = 0.75 + (i % 2) * 0.35, y0 = 0.6 + (i % 3) * 0.05;
-    const mid = V(0.05 + Math.cos(a) * r * 0.5, y0 + 0.28, Math.sin(a) * r * 0.5);
-    limb(V(0.05, y0, 0.01), mid, 0.11, 0.075, 6);
-    for (const b of [-0.45, 0.4]) limb(mid, V(Math.cos(a + b) * r * 1.35, 1.16 + (i % 2) * 0.07, Math.sin(a + b) * r * 1.35), 0.07, 0.025, 5);
-  }
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), rand = makeRandom(5);
+  limb(V(0, -0.06, 0), V(0.02, 0.1, 0), 0.4, 0.24, far ? 6 : 9);
+  limb(V(0.02, 0.09, 0), V(0.1, 0.42, 0.04), 0.245, 0.2, far ? 5 : 9);
+  limb(V(0.1, 0.41, 0.04), V(0.04, 0.72, 0.0), 0.205, 0.15, far ? 5 : 8);
+  // One branch: a stretch in its own direction, then two or three smaller
+  // ones of the same shape, turned to either side.
+  const grow = (p, a, rise, len, r, depth) => {
+    const kink = (rand() - 0.5) * 0.35, q = V(p.x + Math.cos(a + kink) * len, Math.min(1.27, p.y + rise), p.z + Math.sin(a + kink) * len);
+    limb(p, q, r, r * 0.66, far ? 3 : depth > 1 ? 6 : depth ? 5 : 3);
+    if (depth === (far ? 1 : 0)) return;
+    const n = depth > 1 ? 2 + (rand() < 0.4) : 2;
+    for (let i = 0; i < n; i++) grow(q, a + (i - (n - 1) / 2) * (0.95 - depth * 0.12) + (rand() - 0.5) * 0.3, rise * (0.5 + rand() * 0.25), len * (0.68 + rand() * 0.18), r * 0.64, depth - 1);
+  };
+  for (let i = 0; i < 4; i++) grow(V(0.05, 0.58 + (i % 3) * 0.06, 0.01), i * 1.62 + 0.4, 0.3, 0.42 + (i % 2) * 0.12, 0.115, 2);
   return mergeGeometries(parts);
 }
 let barkMat = null;
@@ -335,8 +341,7 @@ function buildTrees(scene, physics, rand, spots) {
   card.rotateX(-Math.PI / 2); // lie flat, like the acacia's umbrella
 
   const CARDS = 22;
-  const trunks = new THREE.InstancedMesh(acaciaTrunkGeometry(), bark, spots.length);
-  const canopy = new THREE.InstancedMesh(card, leaf, spots.length * CARDS);
+  const trunks = [], canopy = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
@@ -351,7 +356,7 @@ function buildTrees(scene, physics, rand, spots) {
     const lean = (rand() - 0.5) * 0.2;
     q.setFromEuler(e.set(lean, rand() * 6.28, lean));
     m.compose(v.set(x, y, z), q, sc.set(big ? 1.8 : 1, h, big ? 1.8 : 1));
-    trunks.setMatrixAt(i, m);
+    trunks.push({ m: m.clone() });
     for (let c = 0; c < CARDS; c++) {
       const a = rand() * 6.28;
       const r = Math.sqrt(rand()) * w * 0.75;
@@ -363,18 +368,15 @@ function buildTrees(scene, physics, rand, spots) {
         q.setFromEuler(e.set((rand() - 0.5) * 0.9, rand() * 6.28, (rand() - 0.5) * 0.9)),
         sc.setScalar(w * (0.75 + rand() * 0.5))
       );
-      canopy.setMatrixAt(k, m);
       const t = 0.85 + rand() * 0.3;
-      canopy.setColorAt(k, color.setRGB(t, t, t * 0.9));
-      k++;
+      canopy.push({ m: m.clone(), c: new THREE.Color().setRGB(t, t, t * 0.9) });
     }
     addFixedCollider(physics, RAPIER.ColliderDesc.cylinder(2, big ? 0.5 : 0.3), { x, y: y + 2, z });
     addTreeShape(physics, x, z, y + h * 1.22 - 0.7, y + h * 1.22 + 1.4, w * 0.95);
     addTreeShape(physics, x, z, y, y + h * 1.22 - 0.7, big ? 0.6 : 0.4);
   });
-  trunks.castShadow = canopy.castShadow = true;
-  trunks.receiveShadow = canopy.receiveShadow = true;
-  scene.add(trunks, canopy);
+  addInstanced(scene, acaciaTrunkGeometry(), bark, trunks, { maxDist: 420, lo: acaciaTrunkGeometry(true), loDist: 45 });
+  addInstanced(scene, card, leaf, canopy, { maxDist: 420 });
 }
 
 // Bushes: a few upright leaf cards crossed at random angles.
@@ -384,7 +386,7 @@ function buildBushes(scene, rand) {
   const card = new THREE.PlaneGeometry(1.9, 1.3);
   card.translate(0, 0.6, 0);
   const mat = cardMaterial(photo('f_shrub'), 0.05, 1.2, 0);
-  const mesh = new THREE.InstancedMesh(card, mat, count * CARDS);
+  const list = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
@@ -404,13 +406,10 @@ function buildBushes(scene, rand) {
     for (let c = 0; c < CARDS; c++) {
       q.setFromEuler(e.set((rand() - 0.5) * 0.3, yaw + (c / CARDS) * Math.PI, 0));
       m.compose(new THREE.Vector3(x, y, z), q, sc.set(size, size * (0.8 + rand() * 0.4), size));
-      mesh.setMatrixAt(k, m);
-      mesh.setColorAt(k, color.setRGB(tint, tint, tint * 0.85));
-      k++;
+      list.push({ m: m.clone(), c: new THREE.Color().setRGB(tint, tint, tint * 0.85) });
     }
   }
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
+  addInstanced(scene, card, mat, list, { maxDist: 220 });
 }
 
 // Specks of dust drifting across the road in the low sun.
@@ -524,25 +523,22 @@ export function makeGranite(model) {
 }
 
 export function placeCopies(scene, model, items, makeCollider) {
-  const mesh = new THREE.InstancedMesh(model.geo, model.mat, items.length);
-  const m = new THREE.Matrix4();
+  const copies = [];
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
-  const color = new THREE.Color();
   items.forEach(([x, z, rot, scale, sink = 0, tilt = 0], i) => {
     // `scale` is a number, or [sx, sy, sz] for squashed or stretched copies.
     const sv = Array.isArray(scale) ? new THREE.Vector3(...scale) : new THREE.Vector3(scale, scale, scale);
     const y = groundHeight(x, z) - sink * sv.y;
     q.setFromEuler(e.set(tilt, rot, tilt * 0.5));
-    m.compose(new THREE.Vector3(x, y, z), q, sv);
-    mesh.setMatrixAt(i, m);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, sv);
     // Slight tint so repeated copies don't look identical.
     const t = 0.88 + ((i * 37) % 13) / 13 * 0.24;
-    mesh.setColorAt(i, color.setRGB(t, t * (0.95 + ((i * 11) % 7) / 140), t * 0.92));
+    copies.push({ m, c: new THREE.Color().setRGB(t, t * (0.95 + ((i * 11) % 7) / 140), t * 0.92) });
     makeCollider?.(x, y, z, rot, Array.isArray(scale) ? sv : scale, q);
   });
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
+  // In map squares, lighter copies far away (kit/chunks.js).
+  addInstanced(scene, model.geo, model.mat, copies, { maxDist: 420, lo: model.lo, loDist: 60 });
 }
 
 async function addMeshyPieces(scene, physics, rand) {
@@ -572,7 +568,8 @@ async function addMeshyPieces(scene, physics, rand) {
   makeGranite(boulder);
   // Rocks and kopje hills are seen mostly from a distance: a lighter mesh
   // keeps phones smooth (the roadside rocks below keep full detail).
-  const lightBoulder = { ...boulder, geo: clusterSimplify(boulder.geo, 12) };
+  const lightBoulder = { ...boulder, geo: clusterSimplify(boulder.geo, 12), lo: clusterSimplify(boulder.geo, 5) };
+  boulder.lo = lightBoulder.geo;
   const nearRocks = rocks.filter(([x, z]) => Math.abs(x - roadX(z)) < 12 && z > 10);
   placeCopies(scene, boulder, nearRocks, rockCollider(physics, boulder.box));
   placeCopies(scene, lightBoulder, rocks.filter((r) => !nearRocks.includes(r)), rockCollider(physics, boulder.box));
@@ -639,10 +636,12 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -45;
-  sc.right = sc.top = 45;
+  const reach = phone ? 34 : 45;
+  sc.left = sc.bottom = -reach;
+  sc.right = sc.top = reach;
   sc.far = 250;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.05;   // no flicker of a body's shadow on itself
   sun.userData.offset = sunDir.clone().normalize().multiplyScalar(90);
   scene.add(sun, sun.target);
 
@@ -673,7 +672,7 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   const landReady = new Promise((r) => { landBuilt = r; });
   const ready = Promise.all([
     addMeshyPieces(near, physics, rand),
-    addSavanna(scene, physics, landReady).then((f) => { updateSavanna = f; }),
+    addSavanna(scene, physics, landReady, phone).then((f) => { updateSavanna = f; }),
   ]).catch((err) => console.error(err));
   const hideBeyond = phone ? 110 : 200; // metres outside the savanna's edge
 

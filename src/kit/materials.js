@@ -91,7 +91,7 @@ export function rockSurface(material, { tone = [1, 1, 1], moss = 0.3, lichen = 0
       diffuseColor.rgb = c;`)
       .replace('#include <common>', `#include <common>\n${TRIPLANAR}\nfloat rockH;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = bumpFrom(normal, sqrt(rockH), -vViewPosition, 0.07 * (1.0 - smoothstep(14.0, 45.0, length(vViewPosition))));`);
+        normal = bumpFrom(normal, sqrt(rockH), -vViewPosition, 0.045 * (1.0 - smoothstep(10.0, 35.0, length(vViewPosition))));`);
     shader.uniforms.uGround = { value: groundArray() };
   };
   return mat;

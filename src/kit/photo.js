@@ -89,9 +89,9 @@ export const TRIPLANAR = `
   vec3 triRock(vec3 p, vec3 n, float layer) {
     vec3 w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
     vec3 c = vec3(0.0);
-    if (w.x > 0.02) c += texture(uGround, vec3(p.zy, layer)).rgb * w.x;
-    if (w.y > 0.02) c += texture(uGround, vec3(p.xz, layer)).rgb * w.y;
-    if (w.z > 0.02) c += texture(uGround, vec3(p.xy, layer)).rgb * w.z;
+    if (w.x > 0.02) c += texture(uGround, vec3(p.zy, layer), 0.6).rgb * w.x;
+    if (w.y > 0.02) c += texture(uGround, vec3(p.xz, layer), 0.6).rgb * w.y;
+    if (w.z > 0.02) c += texture(uGround, vec3(p.xy, layer), 0.6).rgb * w.z;
     return c;
   }
   // Bumps from the picture's own light and dark, so stone looks rough.
@@ -100,7 +100,9 @@ export const TRIPLANAR = `
     vec3 r1 = cross(sy, n), r2 = cross(n, sx);
     float det = dot(sx, r1);
     vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-    return normalize(abs(det) * n - k * grad);
+    // Limited, so close-up stone looks rough, not grainy.
+    vec3 g = k * grad / max(abs(det), 1e-7);
+    return normalize(n - g / (1.0 + length(g) * 2.2));
   }`;
 
 export function setAnisotropy(n) { aniso = n; for (const t of cache.values()) t.anisotropy = n; if (ground) ground.anisotropy = n; }
@@ -123,10 +125,15 @@ export function plantLook(material, { ao = 0.5, canopy = false } = {}) {
           vec2 texel = vMapUv * vec2( textureSize( map, 0 ) );
           vec2 tx = dFdx( texel ), ty = dFdy( texel );
           // Thin leaves fade out in the smaller mip levels: win them back.
-          diffuseColor.a *= 1.0 + max( 0.0, 0.5 * log2( max( dot( tx, tx ), dot( ty, ty ) ) ) ) * 0.28;
+          float far = max( 0.0, 0.5 * log2( max( dot( tx, tx ), dot( ty, ty ) ) ) );
+          diffuseColor.a *= 1.0 + far * 0.28;
           ${ao ? `diffuseColor.rgb *= mix( ${(1 - ao).toFixed(2)}, 1.08, smoothstep( 0.0, 0.75, vMapUv.y ) );` : ''}
         #endif
-        #include <alphatest_fragment>`)
+        #include <alphatest_fragment>
+        #ifdef USE_MAP
+          // Far crowns stay solid instead of letting the bright sky through.
+          diffuseColor.a = mix( diffuseColor.a, 1.0, clamp( far * 0.6, 0.0, 1.0 ) );
+        #endif`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float through = pow( max( dot( normalize( - vViewPosition ), ( viewMatrix * vec4( uSunW, 0.0 ) ).xyz ), 0.0 ), 4.0 );

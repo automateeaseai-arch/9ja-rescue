@@ -3,6 +3,7 @@
 // structures, water and plants (kit/*). Mission-critical routes are kept
 // clear: scattered rocks and plants are rejected near trails, doors,
 // bridges, boardwalks and extraction points.
+import { sunShafts } from '../kit/shafts.js';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { addFixedCollider } from '../world.js';
@@ -10,7 +11,8 @@ import { tarpMaterial, cloth } from '../camp.js';
 import { makeRandom, Path, noise2, fbm2, smooth, clamp, lerp } from '../kit/util.js';
 import { buildTerrain } from '../kit/terrain.js';
 import { createCave, buildCave } from '../kit/cave.js';
-import { waterMaterial, buildRiverStrip, buildPond, buildWaterfall, waterTime } from '../kit/water.js';
+import { buildCliff, buildFalls } from '../kit/falls.js';
+import { waterMaterial, buildRiverStrip, buildPond } from '../kit/water.js';
 import { loadKit, place, pieceSize } from '../kit/catalogue.js';
 import { setDistanceScale } from '../kit/chunks.js';
 import * as V from '../kit/vegetation.js';
@@ -88,6 +90,15 @@ export async function buildValley(world, physicsWorld, { phone = false, step = a
     const floor = PAL.forest.clone().lerp(PAL.litter, smooth(noise2(x * 0.3, z * 0.3), 0.4, 0.8)).lerp(PAL.moss, smooth(n, 0.55, 0.75) * 0.6);
     c.lerp(floor, forest);
     let wet = forest * 0.35;
+    // The outer 45 m fade, in ragged patches, into the open country's own
+    // colours (land.js), so the forest floor doesn't end in a ruled line.
+    const inEdge = L.HALF - Math.max(Math.abs(x), Math.abs(z));
+    if (inEdge < 45) {
+      const wn = fbm2((x + origin.x) * 0.03, (z + origin.z) * 0.03);
+      const out = 1 - smooth(inEdge + (fbm2(x * 0.09, z * 0.09) - 0.5) * 34 * smooth(inEdge, 2, 14), 4, 30);
+      c.lerp(new THREE.Color('#b39a6c').lerp(new THREE.Color('#88874f'), 0.4 + smooth(wn, 0.3, 0.7) * 0.4), out);
+      wet *= 1 - out;
+    }
     // Cliffs and steep banks show bare rock.
     const rock = x < 0 || ridge > 0.5 ? PAL.sandstone : PAL.granite;
     c.lerp(rock, smooth(slope, 0.7, 1.3));
@@ -323,8 +334,17 @@ export async function buildValley(world, physicsWorld, { phone = false, step = a
     { x: L.GROTTO.x, z: fallZ - 3.2, yaw: 0, y: 4.6, s: [1, 1.05, 1] },
     { x: L.GROTTO.x - 13, z: L.GROTTO.z - 7, yaw: 1.1, y: 4.8, s: [0.75, 0.9, 0.8] },
   ]);
-  const fallTop = v3(L.GROTTO.x + 0.5, 4.6 + pieceSize(K.Cliff_Overhang_Mossy).y * 0.93, fallZ + 1.0);
-  const updateFall = buildWaterfall(scene, { top: fallTop, bottom: v3(L.GROTTO.x + 0.5, poolLevel, L.GROTTO.z - 3.5), width: 3.6, rand });
+  const fallY = 15.2, gx = L.GROTTO.x + 0.5, lipZ = L.GROTTO.z - 8.6;
+  const inHill = (u) => Math.max(groundAt(gx + u, lipZ - 9), fallY - 0.6);
+  buildCliff(scene, physics, {
+    cx: gx, half: 11, back: lipZ - 9, channel: { u: 0, w: 1.7, y: fallY - 0.25 },
+    front: (u) => lipZ - 1 + Math.sin(u * 0.5) * 0.4 - Math.max(0, Math.abs(u) - 2.5) ** 2 * 0.075, top: (u) => inHill(u) + 0.3 - Math.max(0, Math.abs(u) - 2) * 0.12 + Math.sin(u * 1.1) * 0.35, base: () => poolLevel - 1.4, backY: (u) => inHill(u),
+    step: phone ? 0.5 : 0.36, tone: [0.74, 0.74, 0.66], moss: 1,
+  });
+  buildFalls(scene, {
+    lip: v3(gx, fallY, lipZ), pool: poolLevel, phone, runIn: 1.2,
+    chutes: [{ u: 0, w: 3.3, v0: 1.0, cover: 0.34 }, { u: -0.6, w: 1.5, v0: 1.5, cover: 0.7, lag: 0.2 }, { u: 0.95, w: 0.9, v0: 1.4, cover: 0.62, lag: 0.12 }],
+  });
   const grottoRocks = [];
   for (let i = 0; i < 18; i++) {
     const a = rand() * 6.28, r = L.GROTTO.pool + 0.8 + rand() * 4;
@@ -611,6 +631,18 @@ export async function buildValley(world, physicsWorld, { phone = false, step = a
   }
   trees.push({ x: L.BOARDWALK_HUB.x, z: L.BOARDWALK_HUB.z, s: 0.55 }); // the hub tree of ref 3
   V.rainforestTrees(scene, physics, K.Rainforest_Tree_Buttress, trees, groundAt, rand, { phone });
+  // Sunbeams beside some of the big trees (own dice, so nothing else moves).
+  const dice = (i) => { const v = Math.sin(i * 91.7 + 3.1) * 43758.5; return v - Math.floor(v); };
+  const beams = [];
+  trees.forEach((t, i) => {
+    if (shape.forest(t.x, t.z) < 0.6) return;
+    for (let j = 0; j < 2; j++) {
+      const g = dice(i * 2 + j) * 6.28, r = 3 + dice(i * 3 + j + 500) * 4, x = t.x + Math.cos(g) * r, z = t.z + Math.sin(g) * r;
+      if (!inWater(x, z, 0.5)) beams.push([x, z]);
+    }
+  });
+  let roll = 0;
+  sunShafts(scene, beams, groundAt, () => dice(9000 + roll++));
   const mids = [];
   for (let i = 0; i < 9000 && mids.length < 300 * k; i++) {
     const x = (rand() - 0.5) * 2 * (L.HALF - 6), z = (rand() - 0.5) * 2 * (L.HALF - 6);
@@ -734,8 +766,6 @@ export async function buildValley(world, physicsWorld, { phone = false, step = a
     caveDim: 0,
     attachHostages,
     update(dt, player, camera) {
-      waterTime.value += dt;
-      updateFall(dt);
       camLocal.set(camera.position.x - origin.x, camera.position.y, camera.position.z - origin.z);
       const inCave = cave.inside(camLocal.x, camLocal.z) && camLocal.y < cave.ceilAt(camLocal.x, camLocal.z) + 0.5;
       api.caveDim = THREE.MathUtils.damp(api.caveDim, inCave ? 1 - (cave.depth(camLocal.x, camLocal.z) < 0.3 ? 0.5 : 0) : 0, 3, dt);

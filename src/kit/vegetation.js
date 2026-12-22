@@ -263,7 +263,7 @@ export function maize(scene, spots, heightAt, rand) {
 
 // Savanna trees with flat umbrella crowns (highlands, refs. 11–14).
 export function acacias(scene, physics, spots, heightAt, rand) {
-  const trunkG = acaciaTrunkGeometry();
+  const trunkG = acaciaTrunkGeometry(), trunkLo = acaciaTrunkGeometry(true);
   const bark = acaciaBark();
   const card = new THREE.PlaneGeometry(1, 1);
   card.rotateX(-Math.PI / 2);
@@ -281,6 +281,6 @@ export function acacias(scene, physics, spots, heightAt, rand) {
     addTreeShape(physics, x, z, y + h * 1.22 - 0.7, y + h * 1.22 + 1.4, w * 0.95);
     addTreeShape(physics, x, z, y, y + h * 1.22 - 0.7, 0.4 * s);
   }
-  addInstanced(scene, trunkG, bark, trunks, { maxDist: 300 });
+  addInstanced(scene, trunkG, bark, trunks, { maxDist: 300, lo: trunkLo, loDist: 45 });
   addInstanced(scene, card, leaf, cards, { maxDist: 300 });
 }
