@@ -39,7 +39,7 @@ export function createPopups(camera) {
       if (off) continue;
       const fade = Math.min(1, p.t / 0.12, (p.secs - p.t) / 0.4);
       p.el.style.opacity = fade.toFixed(2);
-      p.el.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px, ${((1 - v.y) / 2 * h).toFixed(1)}px) translate(-50%, -100%)`;
+      p.el.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px, ${Math.max(132, (1 - v.y) / 2 * h).toFixed(1)}px) translate(-50%, -100%)`;
     }
   }
 

@@ -28,7 +28,7 @@ import { groundHeight, seeThrough } from './world.js';
 import { AI, RULES } from './config.js';
 
 const HOSTILES = [
-  { name: 'Olive Jacket', url: 'models/hostiles/Hostile_North_01_OliveJacket.glb' },
+  { name: 'Olive Jacket', url: 'models/hostiles/Hostile_North_01_OliveJacket.glb', freeArms: true },
   { name: 'Dark Robe', url: 'models/hostiles/Hostile_North_02_DarkRobe.glb' },
   { name: 'Black Scarf', url: 'models/hostiles/Hostile_North_03_BlackScarf.glb' },
   { name: 'Sand Robe', url: 'models/hostiles/Hostile_North_04_SandRobe.glb' },
@@ -68,6 +68,22 @@ function markTexture(ch, color) {
   return t;
 }
 
+// Health bars, one picture per amount left (shared by everyone).
+const bars = new Map();
+function barTexture(hp) {
+  if (bars.has(hp)) return bars.get(hp);
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 16;
+  const g = c.getContext('2d'), k = Math.max(0, hp / MAX_HEALTH);
+  g.fillStyle = 'rgba(15,12,8,.85)'; g.fillRect(0, 0, 128, 16);
+  g.fillStyle = k > 0.6 ? '#ff8a4a' : k > 0.3 ? '#ff5a33' : '#e02b1c'; g.fillRect(3, 3, 122 * k, 10);
+  g.fillStyle = 'rgba(15,12,8,.7)'; for (let i = 1; i < 5; i++) g.fillRect(3 + i * 24.4, 3, 2, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  bars.set(hp, t);
+  return t;
+}
+
 // opts: heightAt, physics, fx, onShootPlayer(damage, fromPos), onDefeated(unit),
 // site: { x, z } (centre the defenders stay near)
 export function spawnHostiles(scene, opts = {}) {
@@ -80,13 +96,17 @@ export function spawnHostiles(scene, opts = {}) {
   controller.enableSnapToGround(0.4);
   controller.setMaxSlopeClimbAngle(THREE.MathUtils.degToRad(50));
 
-  (async () => {
+  // Every hostile must exist before a mission starts: on a slow connection
+  // the site used to read as "clear" while they were still downloading.
+  const ready = (async () => {
     const shared = await loadSharedAnims();
+    const gun = (await loadGlb('models/items/Rifle.glb').catch(() => null))?.scene;
     const files = new Map();
+    await Promise.all(HOSTILES.map((def) => loadGlb(def.url).then((g) => files.set(def.url, g)).catch((err) => console.error(err))));
     for (let i = 0; i < RULES.roamers + RULES.defenders; i++) {
       try {
-        const def = HOSTILES[i % HOSTILES.length];
-        if (!files.has(def.url)) files.set(def.url, await loadGlb(def.url));
+        // (A model that can't be downloaded is stood in for by another.)
+        const def = [...Array(HOSTILES.length).keys()].map((k) => HOSTILES[(i + k) % HOSTILES.length]).find((d) => files.has(d.url));
         const gltf = files.get(def.url);
         const model = cloneSkinned(gltf.scene);
         model.rotation.order = 'YXZ'; // so the fall tilts in the model's own frame
@@ -121,8 +141,22 @@ export function spawnHostiles(scene, opts = {}) {
         mark.visible = false;
         scene.add(mark);
 
+        const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: barTexture(MAX_HEALTH), transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+        bar.visible = false;
+        scene.add(bar);
+
+        // Models made with free arms carry the separate rifle; the older ones
+        // have theirs built into the body.
+        let rifle = null;
+        if (def.freeArms && gun) {
+          rifle = gun.clone(true);
+          rifle.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+          rifle.matrixAutoUpdate = false;
+          scene.add(rifle);
+        }
+
         const u = {
-          index: i, name: def.name, model, mixer, a, hand, body: null, collider: null, mark,
+          rifle, bar, index: i, name: def.name, model, mixer, a, hand, body: null, collider: null, mark,
           post: new THREE.Vector3(x, y, z), postYaw: yaw, phase: i * 1.7,
           health: MAX_HEALTH, state: 'guard', awareness: 0, lastSeen: new THREE.Vector3(),
           sinceSeen: 99, seen: false, losTimer: i * 0.02, burst: 0, shotTimer: 1 + i * 0.13,
@@ -155,12 +189,12 @@ export function spawnHostiles(scene, opts = {}) {
       id: r.id, group: r.group, patrol: r.patrol ?? null, beat: 0, wait: 0,
       post: new THREE.Vector3(px, heightAt(px, pz), pz), postYaw: yaw,
       health: r.hp ?? MAX_HEALTH, awareness: 0, sinceSeen: 99, seen: false, burst: 0, shotTimer: 1,
-      speed: 0, aimW: 0, flinch: 0, stagger: 0, staggerCd: 0, vy: 0, active: false, stuck: 0, side: 0,
+      speed: 0, aimW: 0, flinch: 0, stagger: 0, staggerCd: 0, vy: 0, active: false, stuck: 0, side: 0, dropped: false, move: null, hide: 0, think: 0.8, coverCd: 0, barT: 0,
     });
     u.model.position.set(x, y, z);
     u.model.rotation.set(0, yaw, 0);
     u.model.visible = true;
-    u.mark.visible = false;
+    u.mark.visible = u.bar.visible = false;
     for (const act of Object.values(u.a)) { act.setEffectiveWeight(0); }
     u.a.knockDown.stop(); u.a.fallForward.stop();
     if (r.down) {
@@ -231,6 +265,7 @@ export function spawnHostiles(scene, opts = {}) {
     return best;
   }
 
+  const UP = { x: 0, y: 1, z: 0 };
   let viewK = 1;
   // Is the player inside this guard's view cone (ignoring walls)?
   function inFront(u, playerPos) {
@@ -278,6 +313,30 @@ export function spawnHostiles(scene, opts = {}) {
     }
   }
 
+  // The separate rifle: along the aim while shooting, low across the front
+  // while walking or on watch, and on the ground beside them once down.
+  const RS = 0.45, GRIP = new THREE.Vector3(0.32, 0.22, 0).multiplyScalar(RS);
+  const rx = new THREE.Vector3(), ry = new THREE.Vector3(), rz = new THREE.Vector3(), rp = new THREE.Vector3(), rm = new THREE.Matrix4();
+  function holdRifle(u, pp) {
+    if (!u.rifle) return;
+    u.rifle.visible = u.model.visible;
+    if (u.state === 'down' && u.fall > 0.5) return;       // left where it fell
+    u.model.updateMatrixWorld(true);
+    u.hand.getWorldPosition(rp);
+    const yaw = u.model.rotation.y, k = u.state === 'down' ? 0 : u.aimW, fx0 = Math.sin(yaw), fz0 = Math.cos(yaw);
+    const down = Math.atan2(rp.y - (pp.y + 1.1), Math.max(2, Math.hypot(pp.x - rp.x, pp.z - rp.z)));
+    // Muzzle direction (the model's muzzle is at local -X).
+    const pitch = THREE.MathUtils.lerp(0.75, down, k), turn = yaw + (1 - k) * 0.55, c = Math.cos(pitch);
+    rx.set(-Math.sin(turn) * c, Math.sin(pitch), -Math.cos(turn) * c);
+    ry.set(0, 1, 0).addScaledVector(rx, -rx.y).normalize();
+    rz.crossVectors(rx, ry);
+    rm.makeBasis(rx, ry, rz);
+    if (u.state === 'down') { rp.set(u.model.position.x + fz0 * 0.7, u.model.position.y + 0.08, u.model.position.z - fx0 * 0.7); rm.makeBasis(rx.set(-fx0, 0, -fz0), ry.set(fz0, 0, -fx0), rz.set(0, -1, 0)); }
+    ry.copy(GRIP).applyMatrix4(rm);
+    u.rifle.matrix.copy(rm).scale(rz.set(RS, RS, RS)).setPosition(rp.x - ry.x, rp.y - ry.y, rp.z - ry.z);
+    u.rifle.matrixWorldNeedsUpdate = true;
+  }
+
   // Every other guard close by hears it and comes for the player.
   function alertNearby(u, playerPos) {
     for (const o of units) {
@@ -300,7 +359,7 @@ export function spawnHostiles(scene, opts = {}) {
     const fall = fromFront ? u.a.knockDown : u.a.fallForward;
     fall.reset().play();
     fall.setEffectiveWeight(1);
-    u.mark.visible = false;
+    u.mark.visible = u.bar.visible = false;
     alertNearby(u, playerPos);
     if (u.body) physics.removeRigidBody(u.body); // the player can step over them
     u.body = null;
@@ -324,7 +383,7 @@ export function spawnHostiles(scene, opts = {}) {
     u.goal = null; u.vy = 0; u.side = 0;
   }
 
-  function moveTowards(u, tx, tz, speed, dt) {
+  function moveTowards(u, tx, tz, speed, dt, keepFacing = false) {
     const p = u.body.translation();
     let dx = tx - p.x, dz = tz - p.z;
     const d = Math.hypot(dx, dz);
@@ -347,7 +406,7 @@ export function spawnHostiles(scene, opts = {}) {
     if (next.y - FOOT < g - 1.5) next.y = g + FOOT + 0.05;
     u.body.setNextKinematicTranslation(next);
     u.model.position.set(next.x, next.y - FOOT, next.z);
-    if (speed > 0) face(u, u.model.position.x + dx, u.model.position.z + dz, dt, 6);
+    if (speed > 0 && !keepFacing) face(u, u.model.position.x + dx, u.model.position.z + dz, dt, 6);
     // Stuck check.
     const moved = Math.hypot(m.x, m.z) / Math.max(dt, 1e-3);
     u.stuck = moved < speed * 0.25 && d > 1 ? u.stuck + dt : 0;
@@ -355,6 +414,47 @@ export function spawnHostiles(scene, opts = {}) {
     if (u.side) u.side -= Math.sign(u.side) * dt;
     if (Math.abs(u.side) < 0.05) u.side = 0;
     return d;
+  }
+
+  // ---- Tactics once they are fighting ----
+  // Can this spot be used: level enough, and a clear run to it?
+  const spotA = new THREE.Vector3(), spotB = new THREE.Vector3();
+  function usable(u, x, z) {
+    const y = heightAt(x, z, u.model.position.y);
+    if (Math.abs(y - u.model.position.y) > 1.6) return null;
+    spotA.copy(u.model.position).y += 0.8;
+    spotB.set(x, y + 0.8, z);
+    return clearLine(spotA, spotB) ? y : null;
+  }
+  // Hurt: run behind the nearest rock, wall or tree that hides them from the player.
+  function takeCover(u, pp) {
+    let best = null;
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.4 + u.phase, r = 3 + (i % 4) * 1.8, x = u.model.position.x + Math.cos(a) * r, z = u.model.position.z + Math.sin(a) * r;
+      if (Math.hypot(x - pp.x, z - pp.z) < 5) continue;
+      if (best && r >= best.r) continue;
+      const y = usable(u, x, z);
+      if (y === null) continue;
+      chest.copy(pp).y += 1.6;
+      spotB.y = y + 1.3;
+      if (!clearLine(chest, spotB)) best = { x, z, r };
+    }
+    if (best) u.move = { x: best.x, z: best.z, speed: RUN, cover: true, t: 4 };
+    return !!best;
+  }
+  // Otherwise: shooters sidestep between rounds; the rest circle round to the flank.
+  function pickMove(u, pp, dist) {
+    u.think = 1.6 + Math.random() * 1.6;
+    if (u.health <= MAX_HEALTH * 0.6 && (u.coverCd ?? 0) <= 0) { u.coverCd = 9; if (takeCover(u, pp)) return; }
+    const bx = u.model.position.x - pp.x, bz = u.model.position.z - pp.z, ang = Math.atan2(bz, bx);
+    const s = u.index % 2 ? 1 : -1;
+    for (const k of [s, -s]) {
+      const turn = u.shooter ? k * (1.5 + Math.random() * 1.8) / Math.max(4, dist) : k * (0.6 + Math.random() * 0.5);
+      const r = u.shooter ? dist : THREE.MathUtils.clamp(dist, 8, 13);
+      const x = pp.x + Math.cos(ang + turn) * r, z = pp.z + Math.sin(ang + turn) * r;
+      if (units.some((o) => o !== u && o.body && Math.hypot(o.model.position.x - x, o.model.position.z - z) < 2)) continue;
+      if (usable(u, x, z) !== null) { u.move = { x, z, speed: u.shooter ? WALK : RUN * 0.8, t: 3 }; return; }
+    }
   }
 
   function shoot(u, player) {
@@ -380,6 +480,7 @@ export function spawnHostiles(scene, opts = {}) {
     fx.flash(muzzle);
     fx.tracer(muzzle, aimAt);
     fx.gunshot(d);
+    if (!hit && d < 40) { spotA.set(aimAt.x + (aimAt.x - muzzle.x) * 0.15, 0, aimAt.z + (aimAt.z - muzzle.z) * 0.15); spotA.y = heightAt(spotA.x, spotA.z, player.position.y); fx.impact(spotA, UP); }
     if (hit) opts.onShootPlayer?.(RULES.hostileBulletDamage, u.model.position);
   }
 
@@ -396,7 +497,7 @@ export function spawnHostiles(scene, opts = {}) {
       const dist = u.model.position.distanceTo(pp);
       if (u.state === 'down') {
         // Play the fall once, then stay still.
-        if (u.fall < 3) { u.fall += dt; u.mixer.update(dt); }
+        if (u.fall < 3) { u.fall += dt; u.mixer.update(dt); holdRifle(u, pp); if (u.rifle && u.fall > 0.45 && !u.dropped) { u.dropped = true; fx.dust(u.model.position, 1); } }
         continue;
       }
       const active = dist < ACTIVE_RANGE;
@@ -431,11 +532,28 @@ export function spawnHostiles(scene, opts = {}) {
       u.stagger = Math.max(0, u.stagger - dt);
       u.staggerCd = Math.max(0, u.staggerCd - dt);
       if (u.state === 'alert') {
-        if (u.seen && dist < SHOOT_RANGE) {
-          shooting = true;
-          face(u, pp.x, pp.z, dt, 10);
-          moveTowards(u, u.model.position.x, u.model.position.z, 0, dt); // keep gravity and grounding
-          if (u.stagger <= 0 && u.shooter) {
+        u.coverCd = Math.max(0, (u.coverCd ?? 0) - dt);
+        if (u.move && ((u.move.t -= dt) <= 0 || (!u.move.cover && !u.seen))) u.move = null;
+        if (u.move?.cover) {
+          // Running for cover, then a short breather there.
+          speed = u.stagger > 0 ? 0 : RUN;
+          if (moveTowards(u, u.move.x, u.move.z, speed, dt) < 0.6) { u.move = null; u.hide = 1.4 + Math.random() * 1.4; speed = 0; }
+        } else if (u.hide > 0) {
+          u.hide -= dt;
+          face(u, pp.x, pp.z, dt, 8);
+          moveTowards(u, u.model.position.x, u.model.position.z, 0, dt);
+          if (u.seen && dist < 6) u.hide = 0;   // found: fight
+        } else if (u.seen && dist < SHOOT_RANGE) {
+          u.think = (u.think ?? 0.8) - dt;
+          if (u.think <= 0 && !u.move) pickMove(u, pp, dist);
+          const strafe = !u.move || u.move.speed <= WALK;
+          shooting = strafe;
+          if (strafe) face(u, pp.x, pp.z, dt, 10);
+          if (u.move && !u.move.cover) {
+            speed = u.stagger > 0 ? 0 : u.move.speed;
+            if (moveTowards(u, u.move.x, u.move.z, speed, dt, strafe) < 0.5) { u.move = null; speed = 0; }
+          } else moveTowards(u, u.model.position.x, u.model.position.z, 0, dt); // keep gravity and grounding
+          if (strafe && u.stagger <= 0 && u.shooter) {
             u.shotTimer -= dt;
             if (u.shotTimer <= 0) {
               shoot(u, player);
@@ -504,12 +622,24 @@ export function spawnHostiles(scene, opts = {}) {
       const walkW = THREE.MathUtils.clamp(u.speed / WALK, 0, 1) * (1 - runW);
       const idleW = Math.max(0, 1 - walkW - runW);
       u.aimW = THREE.MathUtils.damp(u.aimW, shooting || (u.state === 'alert' && u.speed < 0.5) ? 1 : 0, 6, dt);
+      const stepAim = walkW * u.aimW * 4;   // sidestepping: legs walk, rifle stays up
       u.a.idle.setEffectiveWeight(idleW * (1 - u.aimW));
       u.a.idleLegs.setEffectiveWeight(idleW * u.aimW);
-      u.a.aim.setEffectiveWeight(idleW * u.aimW);
+      u.a.aim.setEffectiveWeight(idleW * u.aimW + stepAim);
       u.a.walk.setEffectiveWeight(walkW);
       u.a.run.setEffectiveWeight(runW);
       u.mixer.update(dt);
+
+      holdRifle(u, pp);
+
+      // Health bar for a few seconds after a hit.
+      u.barT = Math.max(0, (u.barT ?? 0) - dt);
+      u.bar.visible = u.barT > 0 && dist < 60;
+      if (u.bar.visible) {
+        u.bar.material.map = barTexture(u.health);
+        u.bar.position.copy(u.model.position).y += 1.98;
+        u.bar.scale.set(0.72, 0.09, 1).multiplyScalar(1 + dist * 0.035);
+      }
 
       // "?" while noticing, "!" when alerted.
       const show = u.state === 'alert' ? 'alert' : u.awareness > 0.08 ? 'query' : null;
@@ -522,6 +652,7 @@ export function spawnHostiles(scene, opts = {}) {
   }
 
   return {
+    ready,
     // The captive site the defenders stay near (it changes per mission).
     setSite(site) { opts.site = site; },
     units,
@@ -534,6 +665,7 @@ export function spawnHostiles(scene, opts = {}) {
       if (u.health <= 0) { knockOut(u, fromPos, playerPos); return; }
       // A brief flinch, but not again straight away (no stun lock).
       u.flinch = 1;
+      u.barT = 4;
       if (u.staggerCd <= 0) { u.stagger = 0.35; u.staggerCd = 1.5; }
       alert(u, playerPos);
       alertNearby(u, playerPos);

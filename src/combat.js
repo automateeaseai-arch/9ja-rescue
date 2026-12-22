@@ -58,7 +58,7 @@ export function createCombat({ physics, camera, player, hostiles, fx, isTouch, o
     // Nearest wall, rock or ground along the aim.
     ray.origin = { x: O.x, y: O.y, z: O.z };
     ray.dir = { x: D.x, y: D.y, z: D.z };
-    const wall = physics.castRay(ray, RANGE, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
+    const wall = physics.castRayAndGetNormal(ray, RANGE, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
     let best = null, bestT = wall ? wall.timeOfImpact : RANGE, part = 'body';
     for (const u of hostiles.units) {
       if (u.state === 'down' || !u.active) continue;
@@ -88,6 +88,9 @@ export function createCombat({ physics, camera, player, hostiles, fx, isTouch, o
     fx.flash(muzzle);
     fx.tracer(muzzle, end);
     fx.gunshot(0);
+    fx.eject(muzzle, Q.set(-D.z, 0, D.x));
+    st.kick = 1;
+    if (best) fx.thud(end); else if (wall) fx.impact(end, wall.normal);
     hostiles.hear?.(player.position);
     if (best) {
       st.hits++;
@@ -121,11 +124,17 @@ export function createCombat({ physics, camera, player, hostiles, fx, isTouch, o
     } else hostiles.hit(best, M.damage, pp);
   }
 
-  function hurt(damage) {
+  const dirEl = document.getElementById('hurt-dir');
+  let dirT = 0;
+  const dirFrom = new THREE.Vector3();
+  function hurt(damage, from) {
     if (player.state.disabled || st.invulnerable) return;
     st.health = Math.max(0, st.health - damage);
     st.sinceHit = 0;
     st.hurt = 1;
+    st.kick = 1.6;
+    if (from) { dirFrom.copy(from); dirT = 1.4; }
+    navigator.vibrate?.(35);
     if (st.health <= 0) {
       player.state.disabled = true;
       hostiles.reset();
@@ -195,6 +204,16 @@ export function createCombat({ physics, camera, player, hostiles, fx, isTouch, o
     if (near && !isTouch) ui.prompt.textContent = 'E: takedown';
 
     ui.cross.hidden = !player.state.aiming;
+    // A red arc on the side the shot came from, turning as you turn.
+    dirT -= dt;
+    dirEl.hidden = dirT <= 0;
+    if (dirT > 0) {
+      camera.getWorldDirection(D);
+      Q.subVectors(dirFrom, player.position);
+      dirEl.style.transform = `translate(-50%, -50%) rotate(${(Math.atan2(Q.x, -Q.z) - Math.atan2(D.x, -D.z)).toFixed(3)}rad)`;
+      dirEl.style.opacity = Math.min(1, dirT * 1.6).toFixed(2);
+    }
+    st.kick = Math.max(0, (st.kick ?? 0) - dt * 9);
     st.hitMark -= dt;
     ui.cross.classList.toggle('hit', st.hitMark > 0);
     st.hurt = Math.max(0, st.hurt - dt * 2.5);
@@ -203,7 +222,8 @@ export function createCombat({ physics, camera, player, hostiles, fx, isTouch, o
     ui.fill.style.width = `${(st.health / MAX_HEALTH) * 100}%`;
     ui.fill.style.background = st.health < 35 ? '#e0533a' : st.health > 100 ? '#4fd08a' : '#6fcf5a';
     if (ui.hp) ui.hp.textContent = Math.ceil(st.health);
-    if (ui.ammo) ui.ammo.textContent = st.reload > 0 ? 'Reloading…' : `${st.mag} / ${st.reserve}`;
+    if (ui.ammo && st.reload > 0) ui.ammo.textContent = 'Reloading…';
+    if (ui.ammo && st.reload <= 0) { const h = `<b>${st.mag}</b> / ${st.reserve}`; if (h !== ui.ammoWas) ui.ammo.innerHTML = ui.ammoWas = h; } else ui.ammoWas = null;
     fx.update(dt);
   }
 

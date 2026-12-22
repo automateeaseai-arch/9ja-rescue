@@ -120,15 +120,6 @@ export function buildLand(scene, physics, { valleyH, phone = false }) {
   const lush = (x, z) => z > VL.ORIGIN.z + 40 || x > VALLEY_RECT.x1;
   V.midTrees(scene, physics, spots(70 * k, 120, lush), groundAt, rand);
   V.shrubs(scene, spots(200 * k, 100, lush), groundAt, rand, { hue: 98, light: 27 });
-  // Grass along the road, where it is seen up close.
-  const grass = [];
-  for (let i = 0; i < 1600 * k; i++) {
-    const z = lerp(ROAD.z0, ROAD.z1, rand());
-    const x = W.roadXAt(z) + (rand() < 0.5 ? -1 : 1) * (3 + rand() * 30);
-    if (!inside(x, z, -1)) grass.push({ x, z });
-  }
-  V.grass(scene, grass, groundAt, rand, { hue: 48, light: 44 });
-
   // Boulders scattered over the escarpment, and rocks round the two river
   // springs where each river begins.
   loadKit(['Boulder_Granite']).then(({ Boulder_Granite: boulder }) => {
@@ -143,7 +134,7 @@ export function buildLand(scene, physics, { valleyH, phone = false }) {
   }).catch((err) => console.error(err));
 
   buildEdge(scene, physics, W.height);
-  return { height: W.height, groundAt, roadXAt: W.roadXAt };
+  return { height: W.height, groundAt, mixAt: terrain.mixAt, roadXAt: W.roadXAt };
 }
 
 // 0 over the savanna, 1 in the valley (light, haze and sounds blend with it).
@@ -152,14 +143,14 @@ export const valleyBlend = (z) => smooth(z, HS + 20, VALLEY_RECT.z0 + 80);
 // Light and haze for where the player is: warm and clear over the savanna,
 // softer and more humid in the valley, changing gradually in between.
 export function createAtmosphere({ scene, world, phone }) {
-  const sav = { fog: C('#e4e2d4'), near: 140, far: 480, hemi: 1.6, sun: 3.4, top: C('#3f8ee0'), horizon: C('#ece4cc') };
-  const val = { fog: C('#dfe2d8'), near: 70, far: 300, hemi: 1.25, sun: 3.1, top: C('#4a93dc'), horizon: C('#e9e7dc') };
+  const sav = { fog: C('#c9cbc2'), near: 140, far: 520, hemi: 0.6, sun: 3.6, top: C('#2f74c4'), horizon: C('#dcdcd0') };
+  const val = { fog: C('#c2cbc4'), near: 70, far: 330, hemi: 0.6, sun: 3.3, top: C('#3f80c4'), horizon: C('#dde1da') };
   const u = world.sky.material.uniforms;
   return (playerPos, caveDim = 0) => {
     const t = valleyBlend(playerPos.z);
     scene.fog.color.copy(sav.fog).lerp(val.fog, t);
     scene.fog.near = lerp(sav.near, val.near, t) * (phone ? 0.75 : 1);
-    scene.fog.far = Math.min(lerp(sav.far, val.far, t), phone ? 240 : 400);
+    scene.fog.far = Math.min(lerp(sav.far, val.far, t), phone ? 290 : 400);
     world.hemi.intensity = lerp(sav.hemi, val.hemi, t) * (1 - caveDim * 0.55);
     world.sun.intensity = lerp(sav.sun, val.sun, t);
     u.uTop.value.copy(sav.top).lerp(val.top, t);

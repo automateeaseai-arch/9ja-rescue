@@ -48,5 +48,5 @@ self.addEventListener('fetch', (e) => {
   const p = url.pathname;
   if (req.mode === 'navigate' || p.endsWith('/') || p.endsWith('.html')) e.respondWith(pageFirst(req, e));
   else if (p.includes('/assets/')) e.respondWith(fromCache(req, CODE));
-  else if (/\/(models|ui|sounds)\//.test(p)) e.respondWith(fromCache(req, FILES));
+  else if (/\/(models|ui|sounds|tex)\//.test(p)) e.respondWith(fromCache(req, FILES));
 });

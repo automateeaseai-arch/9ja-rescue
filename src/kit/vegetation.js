@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addWind, addFixedCollider } from '../world.js';
+import { addWind, addFixedCollider, acaciaTrunkGeometry, acaciaBark } from '../world.js';
+import { photo, plantLook } from './photo.js';
 import { addTreeShape } from './crowns.js';
 import { addInstanced, mat } from './chunks.js';
 import * as T from './textures.js';
@@ -17,7 +18,8 @@ const tint = (rand, lo = 0.82, span = 0.3, warm = 1) => {
 };
 
 function cardMat(map, wind = 0.06, stiff = 1.4, base = 0, extra = {}) {
-  return addWind(new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, ...extra }), wind, stiff, base);
+  const { ao = 0.5, canopy = false, ...rest } = extra;
+  return plantLook(addWind(new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.8, ...rest }), wind, stiff, base), { ao: canopy ? 0 : ao, canopy });
 }
 
 // Upright card crossed `n` times around the vertical axis, base at y = 0.
@@ -46,13 +48,13 @@ function bentLeaf(len, wid, droop, lift = 0.3, segs = 6) {
 
 // ---- Rainforest trees: Meshy buttress trunk + tall code trunk + canopy ----
 export function rainforestTrees(scene, physics, trunkModel, spots, heightAt, rand, { phone = false } = {}) {
-  const bark = new THREE.MeshStandardMaterial({ map: T.barkTexture(rand, '#8a8270'), roughness: 1 });
+  const bark = new THREE.MeshStandardMaterial({ map: photo('b_acacia', { repeat: true }), color: '#cfc4b0', roughness: 1 });
   const upper = new THREE.CylinderGeometry(0.42, 0.62, 1, 8, 1, true);
   upper.translate(0, 0.5, 0);
   const branch = new THREE.CylinderGeometry(0.12, 0.26, 1, 6, 1, true);
   branch.translate(0, 0.5, 0);
-  const leafTex = T.broadleafTexture(rand, 98, 26);
-  const canopyMat = cardMat(leafTex, 0.05, 1, 1);
+  const leafTex = photo('f_broadleaf');
+  const canopyMat = cardMat(leafTex, 0.05, 1, 1, { canopy: true });
   const card = new THREE.PlaneGeometry(1, 1);
   card.rotateX(-Math.PI / 2);
   const vineMat = cardMat(T.vineTexture(rand), 0.12, 0.6, 0.2);
@@ -107,12 +109,12 @@ export function rainforestTrees(scene, physics, trunkModel, spots, heightAt, ran
 // ---- Sub-canopy trees: slim trunks with rounded leafy crowns at 4-10 m,
 // filling the forest between the floor and the high canopy. ----
 export function midTrees(scene, physics, spots, heightAt, rand) {
-  const bark = new THREE.MeshStandardMaterial({ map: T.barkTexture(rand, '#6f6556'), roughness: 1 });
+  const bark = new THREE.MeshStandardMaterial({ map: photo('b_acacia', { repeat: true }), color: '#c4b8a4', roughness: 1 });
   const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6, 1, true);
   trunk.translate(0, 0.5, 0);
   const card = new THREE.PlaneGeometry(1, 1);
   card.rotateX(-Math.PI / 2);
-  const m = cardMat(T.broadleafTexture(rand, 102, 27), 0.07, 1, 1);
+  const m = cardMat(photo('f_broadleaf'), 0.07, 1, 1, { canopy: true });
   const trunks = [], cards = [];
   for (const { x, z, s = 1 } of spots) {
     const y = heightAt(x, z) - 0.1;
@@ -135,12 +137,12 @@ export function midTrees(scene, physics, spots, heightAt, rand) {
 // kind 'coconut': tall, slender, leaning trunk, airy crown (refs. 2, 3).
 export function palms(scene, physics, spots, heightAt, rand, kind = 'oil') {
   const oil = kind === 'oil';
-  const trunkMat = new THREE.MeshStandardMaterial({ map: T.barkTexture(rand, oil ? '#6a5a45' : '#8b8070'), roughness: 1 });
+  const trunkMat = new THREE.MeshStandardMaterial({ map: photo('b_palm', { repeat: true }), color: oil ? '#d8cbb8' : '#f2e8da', roughness: 1 });
   const segs = 5;
   const seg = new THREE.CylinderGeometry(oil ? 0.32 : 0.17, oil ? 0.38 : 0.22, 1, 7, 1, true);
   seg.translate(0, 0.5, 0);
-  const frondTex = T.palmFrondTexture(rand, oil ? 82 : 90);
-  const frondMat = cardMat(frondTex, 0.07, 1.2, 0.3);
+  const frondTex = photo('f_palmfrond');
+  const frondMat = cardMat(frondTex, 0.07, 1.2, 0.3, { canopy: true });
   const frond = bentLeaf(oil ? 4.6 : 4.2, 1.6, oil ? 0.42 : 0.55, 0.28);
   const segItems = [], frondItems = [];
   for (const { x, z, s = 1 } of spots) {
@@ -176,7 +178,7 @@ export function bananas(scene, spots, heightAt, rand) {
   const stemMat = new THREE.MeshStandardMaterial({ color: '#6d7a3a', roughness: 0.9 });
   const stem = new THREE.CylinderGeometry(0.11, 0.16, 1, 6, 1, true);
   stem.translate(0, 0.5, 0);
-  const leafMat = cardMat(T.bananaTexture(rand), 0.1, 1.2, 0.4);
+  const leafMat = cardMat(photo('f_banana'), 0.1, 1.2, 0.4, { canopy: true });
   const leafG = bentLeaf(2.4, 0.8, 0.35, 0.55, 5);
   const stems = [], leaves = [];
   for (const { x, z, s = 1 } of spots) {
@@ -193,7 +195,7 @@ export function bananas(scene, spots, heightAt, rand) {
 
 export function ferns(scene, spots, heightAt, rand, maxDist = 90) {
   const g = crossedCards(1.8, 1.4, 3);
-  const m = cardMat(T.fernTexture(rand), 0.09, 1.3);
+  const m = cardMat(photo('f_fern'), 0.09, 1.3, 0, { color: '#b9cf98' });
   addInstanced(scene, g, m, spots.map(({ x, z, s = 1 }) => ({
     m: mat(x, heightAt(x, z) - 0.05, z, rand() * 6.28, s * (0.7 + rand() * 0.6), (rand() - 0.5) * 0.3),
     c: tint(rand, 0.8, 0.35),
@@ -202,7 +204,7 @@ export function ferns(scene, spots, heightAt, rand, maxDist = 90) {
 
 export function taro(scene, spots, heightAt, rand) {
   const g = crossedCards(1.6, 1.3, 2);
-  const m = cardMat(T.taroTexture(rand), 0.08, 1.2);
+  const m = cardMat(photo('f_taro'), 0.08, 1.2);
   addInstanced(scene, g, m, spots.map(({ x, z, s = 1 }) => ({
     m: mat(x, heightAt(x, z) - 0.05, z, rand() * 6.28, s * (0.7 + rand() * 0.6)),
     c: tint(rand, 0.85, 0.3),
@@ -212,7 +214,7 @@ export function taro(scene, spots, heightAt, rand) {
 // Shrubs: leafy crossed cards (green rainforest or dusty savanna).
 export function shrubs(scene, spots, heightAt, rand, { hue = 95, light = 28, maxDist = 160 } = {}) {
   const g = crossedCards(2.2, 1.8, 3, 1);
-  const m = cardMat(T.broadleafTexture(rand, hue, light), 0.06, 1.2);
+  const m = cardMat(photo(hue > 85 ? 'f_broadleaf' : 'f_shrub'), 0.06, 1.2);
   addInstanced(scene, g, m, spots.map(({ x, z, s = 1 }) => ({
     m: mat(x, heightAt(x, z) - 0.15, z, rand() * 6.28, s * (0.7 + rand() * 0.8)),
     c: tint(rand, 0.8, 0.35),
@@ -221,7 +223,7 @@ export function shrubs(scene, spots, heightAt, rand, { hue = 95, light = 28, max
 
 export function grass(scene, spots, heightAt, rand, { hue = 70, light = 34, size = 1, maxDist = 75 } = {}) {
   const g = crossedCards(1.1, 0.9, 3, 2);
-  const m = cardMat(T.grassTuftTexture(rand, hue, light), 0.2, 2.0);
+  const m = cardMat(photo(hue > 58 ? 'f_grassgreen' : 'f_grassdry'), 0.18, 2.0);
   addInstanced(scene, g, m, spots.map(({ x, z, s = 1 }) => {
     const k = size * s * (0.7 + rand() * 0.7);
     return { m: mat(x, heightAt(x, z) - 0.02, z, rand() * 6.28, [k, k * (0.8 + rand() * 0.5), k]), c: tint(rand, 0.82, 0.3) };
@@ -230,7 +232,7 @@ export function grass(scene, spots, heightAt, rand, { hue = 70, light = 34, size
 
 export function reeds(scene, spots, heightAt, rand) {
   const g = crossedCards(1.2, 2.2, 3, 3);
-  const m = cardMat(T.grassTuftTexture(rand, 78, 32, 90), 0.16, 1.6);
+  const m = cardMat(photo('f_grassgreen'), 0.14, 1.6);
   addInstanced(scene, g, m, spots.map(({ x, z, s = 1 }) => ({
     m: mat(x, heightAt(x, z) - 0.1, z, rand() * 6.28, s * (0.7 + rand() * 0.6)),
     c: tint(rand, 0.85, 0.3),
@@ -261,20 +263,11 @@ export function maize(scene, spots, heightAt, rand) {
 
 // Savanna trees with flat umbrella crowns (highlands, refs. 11–14).
 export function acacias(scene, physics, spots, heightAt, rand) {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.14, 0.3, 1, 7);
-  trunk.translate(0, 0.5, 0);
-  parts.push(trunk);
-  for (let i = 0; i < 3; i++) {
-    const b = new THREE.CylinderGeometry(0.05, 0.12, 0.6, 5);
-    b.translate(0, 0.3, 0); b.rotateZ(0.7); b.rotateY((i / 3) * Math.PI * 2); b.translate(0, 0.85, 0);
-    parts.push(b);
-  }
-  const trunkG = mergeGeometries(parts.map((g) => g.toNonIndexed()));
-  const bark = new THREE.MeshStandardMaterial({ color: '#5a463a', roughness: 1 });
+  const trunkG = acaciaTrunkGeometry();
+  const bark = acaciaBark();
   const card = new THREE.PlaneGeometry(1, 1);
   card.rotateX(-Math.PI / 2);
-  const leaf = cardMat(T.broadleafTexture(rand, 72, 30), 0.06, 1, 1);
+  const leaf = cardMat(photo('f_acacia'), 0.05, 1, 1, { canopy: true });
   const trunks = [], cards = [];
   for (const { x, z, s = 1 } of spots) {
     const y = heightAt(x, z);
@@ -282,7 +275,7 @@ export function acacias(scene, physics, spots, heightAt, rand) {
     trunks.push({ m: mat(x, y, z, rand() * 6.28, [s, h, s], (rand() - 0.5) * 0.2) });
     for (let c = 0; c < 20; c++) {
       const a = rand() * 6.28, r = Math.sqrt(rand()) * w * 0.8;
-      cards.push({ m: mat(x + Math.cos(a) * r, y + h * 1.22 + rand() * 1.2 - (r / w) * 0.6, z + Math.sin(a) * r, rand() * 6.28, w * (0.6 + rand() * 0.4), (rand() - 0.5) * 1.2, (rand() - 0.5) * 1.2), c: tint(rand, 0.85, 0.3) });
+      cards.push({ m: mat(x + Math.cos(a) * r, y + h * 1.22 + rand() * 1.2 - (r / w) * 0.6, z + Math.sin(a) * r, rand() * 6.28, w * (0.75 + rand() * 0.5), (rand() - 0.5) * 0.9, (rand() - 0.5) * 0.9), c: tint(rand, 0.85, 0.3) });
     }
     addFixedCollider(physics, RAPIER.ColliderDesc.cylinder(2, 0.3 * s), { x, y: y + 2, z });
     addTreeShape(physics, x, z, y + h * 1.22 - 0.7, y + h * 1.22 + 1.4, w * 0.95);

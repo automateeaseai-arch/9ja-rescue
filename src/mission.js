@@ -334,6 +334,8 @@ export function createMission(ctx) {
     if (player.state.mode === 'drive') player.leaveRide(player.position.x, player.position.y, player.position.z);
     prog(0.05, 'Preparing the map');
     await ctx.valleyReady;
+    prog(0.2, 'Bringing in the hostiles');
+    await hostiles.ready;
     prog(0.3, 'Loading your character');
     await ctx.applyCharacter?.(setup.character);
     prog(0.5, 'Placing hostiles and supplies');
@@ -679,7 +681,9 @@ export function createMission(ctx) {
   // turns to point where to go (up = straight ahead), with what and how far;
   // and a bouncing pin over the target itself when it is on screen.
   const proj = new THREE.Vector3(), fwd = new THREE.Vector3(), to = new THREE.Vector3();
+  let target = null;
   function waypoint(at, what = '') {
+    target = at;
     if (!at) { ui.way.hidden = ui.guide.hidden = true; return; }
     const cam = ctx.camera;
     const d = Math.hypot(at.x - player.position.x, at.z - player.position.z);
@@ -868,6 +872,7 @@ export function createMission(ctx) {
     stop,
     reloadAccount() { account = loadAccount(); },
     get ready() { return ready; },
+    get target() { return target; },
     update,
     onDefeated,
     onCollect,

@@ -15,7 +15,8 @@ export const GROUPS = [
 // Captives and hostiles were modelled with their hands on their hips (arm and
 // body are one surface), so moving the arms tears their clothes: they are
 // shown in their modelled pose with the rig; only the heroes play motions.
-const C = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: true, animated: group === 'heroes' });
+// (n1 was remade with free arms, 22 Dec, so it can play motions.)
+const C = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: true, animated: group === 'heroes' || id === 'n1' });
 const P = (id, group, name, file, role) => ({ id, group, name, file, role, rigged: false });
 
 export const ASSETS = [

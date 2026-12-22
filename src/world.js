@@ -4,7 +4,11 @@
 // they can move with the wind at no generation cost.
 import * as THREE from 'three';
 import { addTreeShape } from './kit/crowns.js';
-import { terrainMaterial } from './kit/terrain.js';
+import { terrainMaterial, mixAttribute } from './kit/terrain.js';
+import { photo, plantLook, groundArray, TRIPLANAR } from './kit/photo.js';
+import { fbm2 } from './kit/util.js';
+import { weathered } from './kit/materials.js';
+import { buildSky, SUN_DIR } from './look.js';
 import { addSavanna } from './savanna.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DOORWAYS, cutDoorway, interiorGeometry, interiorMaterial, addRoomColliders } from './kit/doors.js';
@@ -156,6 +160,7 @@ export function addWind(material, strength, stiffness = 1.5, base = 0) {
         transformed.z += sway * bend * ${(strength * 0.5).toFixed(3)} * gust;`
       );
   };
+  material.customProgramCacheKey = () => `wind${strength}|${stiffness}|${base}`;
   return material;
 }
 
@@ -171,45 +176,6 @@ export function addFixedCollider(physics, desc, position, rotation) {
 // Colliders people can see through (stick fences, lattice walls): they stop
 // bodies but not a guard's eyes (hostiles.js line of sight).
 export const seeThrough = new Set();
-
-// Gradient sky dome with a warm golden-hour glow around the sun.
-export function buildSky(scene, sunDir, colors = {}) {
-  const geo = new THREE.SphereGeometry(380, 32, 16);
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      uSun: { value: sunDir.clone().normalize() },
-      uTop: { value: new THREE.Color(colors.top ?? '#3f8ee0') },
-      uHorizon: { value: new THREE.Color(colors.horizon ?? '#f5e1bc') },
-      uGlow: { value: new THREE.Color(colors.glow ?? '#ffd27a') },
-      uTime: wind.time,
-    },
-    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `
-      uniform vec3 uSun, uTop, uHorizon, uGlow; uniform float uTime; varying vec3 vDir;
-      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
-      void main(){
-        float h = clamp(vDir.y, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uTop, pow(h, 0.55));
-        float s = max(dot(vDir, uSun), 0.0);
-        col += uGlow * (pow(s, 8.0) * 0.6 + pow(s, 200.0) * 2.0);
-        // Soft drifting clouds.
-        vec2 uv = vDir.xz / max(vDir.y, 0.08) * 1.4 + vec2(uTime * 0.008, 0.0);
-        float c = noise(uv) * 0.6 + noise(uv * 2.3) * 0.3 + noise(uv * 5.1) * 0.1;
-        c = smoothstep(0.55, 0.85, c) * smoothstep(0.03, 0.25, vDir.y);
-        col = mix(col, mix(vec3(1.0, 0.93, 0.82), uGlow, 0.25 + 0.5 * pow(s, 4.0)), c * 0.8);
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  });
-  const sky = new THREE.Mesh(geo, mat);
-  sky.frustumCulled = false;
-  scene.add(sky);
-  return sky;
-}
 
 function buildGround(scene, physics) {
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 200, 200);
@@ -231,7 +197,7 @@ function buildGround(scene, physics) {
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const patch = (Math.sin(x * 0.3) * Math.cos(z * 0.27) + 1) * 0.5;
+    const patch = THREE.MathUtils.smoothstep(fbm2(x * 0.045 + 3, z * 0.045), 0.3, 0.68);
     c.copy(dry).lerp(grass, 0.25 + patch * 0.6);
     // Packed red earth around the village and along the road.
     c.lerp(dirt, 1 - THREE.MathUtils.smoothstep(Math.hypot(x, z), 8, 26));
@@ -255,6 +221,7 @@ function buildGround(scene, physics) {
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute('aWet', new THREE.Float32BufferAttribute(wet, 1));
+  geo.setAttribute('aMix', mixAttribute(colors));
   const mesh = new THREE.Mesh(geo, terrainMaterial());
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -262,13 +229,20 @@ function buildGround(scene, physics) {
   const vertices = new Float32Array(pos.array);
   const indices = new Uint32Array(geo.index.array);
   addFixedCollider(physics, RAPIER.ColliderDesc.trimesh(vertices, indices), { x: 0, y: 0, z: 0 });
+  // What the ground shows at a spot (for the grass field).
+  const mixA = geo.attributes.aMix.array, cellW = WORLD_SIZE / 200;
+  return (x, z) => {
+    const i = Math.round(THREE.MathUtils.clamp((x + WORLD_SIZE / 2) / cellW, 0, 200)), j = Math.round(THREE.MathUtils.clamp((z + WORLD_SIZE / 2) / cellW, 0, 200));
+    const k = (j * 201 + i) * 4;
+    return [mixA[k], mixA[k + 1], mixA[k + 2], mixA[k + 3]];
+  };
 }
 
 // A rectangular mud-brick house with a real doorway you can walk through —
 // a stand-in for the "searchable building" in the first mission.
 function buildHouse(scene, physics, cx, cz) {
   const y = groundHeight(cx, cz);
-  const mat = new THREE.MeshStandardMaterial({ color: '#b0683f', roughness: 0.95 });
+  const mat = weathered(new THREE.MeshStandardMaterial({ color: '#a8794f', roughness: 0.95 }), { grime: 0.45, moss: 0.05, streaks: 0.5, earth: 0.4 });
   const W = 10, D = 7, H = 3.2, T = 0.4, DOOR = 1.6;
   const walls = [
     // [width, depth, x, z]
@@ -316,82 +290,46 @@ export function canvasTexture(size, draw) {
   return tex;
 }
 
-// A ragged clump of small acacia leaves on a transparent background.
-function leafTexture(rand, hue) {
-  return canvasTexture(256, (g, n) => {
-    for (let i = 0; i < 900; i++) {
-      const a = rand() * Math.PI * 2;
-      const r = Math.pow(rand(), 0.6) * n * 0.46;
-      const x = n / 2 + Math.cos(a) * r;
-      const y = n / 2 + Math.sin(a) * r * 0.8;
-      const l = 30 + rand() * 24 - (r / n) * 8;
-      g.fillStyle = `hsl(${hue + rand() * 18}, ${38 + rand() * 20}%, ${l}%)`;
-      g.beginPath();
-      g.ellipse(x, y, 3 + rand() * 4, 1.5 + rand() * 2, rand() * Math.PI, 0, Math.PI * 2);
-      g.fill();
-    }
-    // A few twigs showing through.
-    g.strokeStyle = 'rgba(70,50,35,0.8)';
-    for (let i = 0; i < 10; i++) {
-      g.lineWidth = 1 + rand();
-      g.beginPath();
-      g.moveTo(n / 2, n / 2);
-      g.lineTo(n / 2 + (rand() - 0.5) * n * 0.8, n / 2 + (rand() - 0.5) * n * 0.6);
-      g.stroke();
-    }
-  });
+function cardMaterial(map, strength, stiffness, base, canopy = false) {
+  return plantLook(addWind(new THREE.MeshStandardMaterial({
+    map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.8,
+  }), strength, stiffness, base), { ao: canopy ? 0 : 0.45, canopy });
 }
 
-// A tuft of thin, curved dry grass blades.
-function grassTexture(rand) {
-  return canvasTexture(256, (g, n) => {
-    for (let i = 0; i < 70; i++) {
-      const x0 = n * (0.25 + rand() * 0.5);
-      const h = n * (0.5 + rand() * 0.48);
-      const lean = (rand() - 0.5) * n * 0.5;
-      const w = 2 + rand() * 3;
-      const grad = g.createLinearGradient(0, n, 0, n - h);
-      const hue = rand() < 0.45 ? 68 + rand() * 24 : 34 + rand() * 14; // green and straw mixed
-      grad.addColorStop(0, `hsl(${hue}, 40%, 28%)`);
-      grad.addColorStop(0.6, `hsl(${hue}, 55%, ${48 + rand() * 12}%)`);
-      grad.addColorStop(1, `hsl(${hue + 6}, 60%, ${68 + rand() * 12}%)`);
-      g.fillStyle = grad;
-      g.beginPath();
-      g.moveTo(x0 - w, n);
-      g.quadraticCurveTo(x0 + lean * 0.3, n - h * 0.6, x0 + lean, n - h);
-      g.quadraticCurveTo(x0 + lean * 0.3 + w * 0.5, n - h * 0.6, x0 + w, n);
-      g.fill();
-    }
-  });
-}
-
-function cardMaterial(map, strength, stiffness, base) {
-  return addWind(new THREE.MeshStandardMaterial({
-    map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1,
-  }), strength, stiffness, base);
-}
-
-// Trunk with three forking branches, merged into one geometry for instancing.
-function acaciaTrunkGeometry() {
+// An acacia's wood: a slightly bent trunk that forks into limbs spreading out
+// under the flat crown (unit height, tips at about 1.25). Shared by the
+// savanna and the open country.
+export function acaciaTrunkGeometry() {
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.14, 0.3, 1, 7);
-  trunk.translate(0, 0.5, 0);
-  parts.push(trunk);
-  for (let i = 0; i < 3; i++) {
-    const b = new THREE.CylinderGeometry(0.05, 0.12, 0.6, 5);
-    b.translate(0, 0.3, 0);
-    b.rotateZ(0.7);
-    b.rotateY((i / 3) * Math.PI * 2);
-    b.translate(0, 0.85, 0);
-    parts.push(b);
+  const limb = (from, to, r0, r1, sides) => {
+    const d = new THREE.Vector3().subVectors(to, from), len = d.length();
+    const g = new THREE.CylinderGeometry(r1, r0, len, sides, 1, true);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (r0 > 0.12 ? 2 : 1), uv.getY(i) * len * 1.6);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+    g.translate(from.x, from.y, from.z);
+    parts.push(g);
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  limb(V(0, -0.06, 0), V(0.02, 0.1, 0), 0.4, 0.24, 9);
+  limb(V(0.02, 0.09, 0), V(0.1, 0.42, 0.04), 0.245, 0.2, 9);
+  limb(V(0.1, 0.41, 0.04), V(0.04, 0.72, 0.0), 0.205, 0.16, 8);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.62 + 0.4, r = 0.75 + (i % 2) * 0.35, y0 = 0.6 + (i % 3) * 0.05;
+    const mid = V(0.05 + Math.cos(a) * r * 0.5, y0 + 0.28, Math.sin(a) * r * 0.5);
+    limb(V(0.05, y0, 0.01), mid, 0.11, 0.075, 6);
+    for (const b of [-0.45, 0.4]) limb(mid, V(Math.cos(a + b) * r * 1.35, 1.16 + (i % 2) * 0.07, Math.sin(a + b) * r * 1.35), 0.07, 0.025, 5);
   }
-  return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+  return mergeGeometries(parts);
 }
+let barkMat = null;
+export const acaciaBark = () => (barkMat ??= new THREE.MeshStandardMaterial({ map: photo('b_acacia', { repeat: true }), color: '#e9ddd0', roughness: 1 }));
 
 // Acacias: forked trunk plus a flat, layered umbrella of leaf cards.
 function buildTrees(scene, physics, rand, spots) {
-  const bark = new THREE.MeshStandardMaterial({ color: '#5a463a', roughness: 1 });
-  const leaf = cardMaterial(leafTexture(rand, 62), 0.06, 1, 1);
+  const bark = acaciaBark();
+  const leaf = cardMaterial(photo('f_acacia'), 0.05, 1, 1, true);
 
   const card = new THREE.PlaneGeometry(1, 1);
   card.rotateX(-Math.PI / 2); // lie flat, like the acacia's umbrella
@@ -422,8 +360,8 @@ function buildTrees(scene, physics, rand, spots) {
         // Sits on the branch tips (about 1.3 × trunk height); cards tilt so the
         // canopy has depth from the side as well as from below.
         v.set(x + Math.cos(a) * r, y + h * 1.22 + layer * 1.3 - (r / w) * 0.6, z + Math.sin(a) * r),
-        q.setFromEuler(e.set((rand() - 0.5) * 1.3, rand() * 6.28, (rand() - 0.5) * 1.3)),
-        sc.setScalar(w * (0.6 + rand() * 0.45))
+        q.setFromEuler(e.set((rand() - 0.5) * 0.9, rand() * 6.28, (rand() - 0.5) * 0.9)),
+        sc.setScalar(w * (0.75 + rand() * 0.5))
       );
       canopy.setMatrixAt(k, m);
       const t = 0.85 + rand() * 0.3;
@@ -442,10 +380,10 @@ function buildTrees(scene, physics, rand, spots) {
 // Bushes: a few upright leaf cards crossed at random angles.
 function buildBushes(scene, rand) {
   const count = 260;
-  const CARDS = 4;
-  const card = new THREE.PlaneGeometry(1.6, 1.3);
+  const CARDS = 3;
+  const card = new THREE.PlaneGeometry(1.9, 1.3);
   card.translate(0, 0.6, 0);
-  const mat = cardMaterial(leafTexture(rand, 70), 0.08, 1.2, 0);
+  const mat = cardMaterial(photo('f_shrub'), 0.05, 1.2, 0);
   const mesh = new THREE.InstancedMesh(card, mat, count * CARDS);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -475,40 +413,6 @@ function buildBushes(scene, rand) {
   scene.add(mesh);
 }
 
-// Tall dry grass: three crossed textured cards per tuft, swaying in the wind.
-function buildGrass(scene, rand) {
-  const count = 6500;
-  const blade = new THREE.PlaneGeometry(1.1, 0.9, 1, 3);
-  blade.translate(0, 0.45, 0);
-  const geo = mergeGeometries([0, 1, 2].map((k) => blade.clone().rotateY((k * Math.PI) / 3)));
-  const mat = cardMaterial(grassTexture(rand), 0.2, 2.0, 0);
-  const mesh = new THREE.InstancedMesh(geo, mat, count);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const sc = new THREE.Vector3();
-  const color = new THREE.Color();
-  for (let i = 0; i < count; i++) {
-    let x, z;
-    // Concentrated within 90 m of the village, where it is seen up close;
-    // beyond that the haze and the ground colour carry the look.
-    do {
-      const a = rand() * Math.PI * 2;
-      const d = 18 + Math.pow(rand(), 0.8) * 72;
-      x = Math.cos(a) * d;
-      z = Math.sin(a) * d;
-    } while (onRoad(x, z));
-    q.setFromEuler(e.set((rand() - 0.5) * 0.2, rand() * 6.28, (rand() - 0.5) * 0.2));
-    const k = 0.7 + rand() * 0.8;
-    m.compose(new THREE.Vector3(x, groundHeight(x, z), z), q, sc.set(k, k * (0.8 + rand() * 0.5), k));
-    mesh.setMatrixAt(i, m);
-    const t = 0.8 + rand() * 0.35;
-    mesh.setColorAt(i, color.setRGB(t, t * 0.97, t * 0.9));
-  }
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-}
-
 // Specks of dust drifting across the road in the low sun.
 function buildDust(scene, rand) {
   const count = 400;
@@ -523,6 +427,8 @@ function buildDust(scene, rand) {
   const dust = new THREE.Points(geo, new THREE.PointsMaterial({
     color: '#ffe0a8', size: 0.06, transparent: true, opacity: 0.55, depthWrite: false,
   }));
+  // Round, soft specks (points are square by default).
+  dust.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));'); };
   dust.frustumCulled = false;
   scene.add(dust);
   return (dt, center) => {
@@ -579,34 +485,40 @@ export function makeGranite(model) {
   model.mat = model.mat.clone();
   model.mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPos;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPos; varying vec3 vRockN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 rp = vec4(transformed, 1.0);
+        vRockN = objectNormal;
         #ifdef USE_INSTANCING
           rp = instanceMatrix * rp;
+          vRockN = mat3(instanceMatrix) * vRockN;
         #endif
         vRockPos = (modelMatrix * rp).xyz;`);
+    shader.uniforms.uGround = { value: groundArray() };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vRockPos;
+        varying vec3 vRockPos; varying vec3 vRockN;
+        ${TRIPLANAR}
         float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float n3(vec3 p) {
           vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
         }
-        float fbm(vec3 p) { return n3(p) * 0.55 + n3(p * 2.1) * 0.3 + n3(p * 4.3) * 0.15; }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 rp = vRockPos;
-        float crack = 1.0 - smoothstep(0.0, 0.012, abs(fbm(rp * 0.45) - 0.5));
-        float fine = 1.0 - smoothstep(0.0, 0.01, abs(n3(rp * 3.1) - 0.5));
-        float lichen = smoothstep(0.66, 0.7, fbm(rp * 4.5 + 7.0));
-        float pale = smoothstep(0.7, 0.74, fbm(rp * 6.0 + 21.0));
-        vec3 col = diffuseColor.rgb * (0.88 + 0.24 * n3(rp * 9.0));
-        col = mix(col, vec3(0.85, 0.58, 0.22), lichen * 0.55);
-        col = mix(col, vec3(0.8, 0.8, 0.66), pale * 0.45);
-        col = mix(col, col * 0.45, max(crack * 0.8, fine * 0.35));
-        diffuseColor.rgb = col;`);
+        float rockH;`)
+      .replace('#include <color_fragment>', `
+        vec3 rn = normalize(vRockN);
+        vec3 fine = triRock(vRockPos * 0.42, rn, 4.0), broad = triRock(vRockPos * 0.09 + 3.1, rn, 4.0);
+        rockH = dot(fine, vec3(0.33));
+        vec3 col = fine * (broad / vec3(0.392, 0.342, 0.287)) * vec3(0.86, 0.80, 0.72);
+        // Rain streaks down the sides, sun-bleached tops, earth at the foot.
+        float streak = n3(vec3(vRockPos.xz * 0.8, vRockPos.y * 0.1)) * 0.6 + n3(vRockPos * 0.5 + 4.0) * 0.4;
+        col *= mix(1.0, 0.76 + 0.32 * smoothstep(0.25, 0.7, streak), 1.0 - smoothstep(0.35, 0.8, rn.y));
+        col *= 0.86 + 0.26 * smoothstep(0.1, 0.9, rn.y);
+        col = mix(col, col * vec3(1.12, 0.86, 0.62), smoothstep(0.45, 0.75, n3(vRockPos * 0.35 + 9.0)) * 0.6);
+        diffuseColor.rgb = col;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = bumpFrom(normal, sqrt(rockH), -vViewPosition, 0.09 * (1.0 - smoothstep(14.0, 45.0, length(vViewPosition))));`);
   };
   return model;
 }
@@ -626,7 +538,7 @@ export function placeCopies(scene, model, items, makeCollider) {
     mesh.setMatrixAt(i, m);
     // Slight tint so repeated copies don't look identical.
     const t = 0.88 + ((i * 37) % 13) / 13 * 0.24;
-    mesh.setColorAt(i, color.setRGB(t * 1.08, t * (0.8 + ((i * 11) % 7) / 100), t * 0.66));
+    mesh.setColorAt(i, color.setRGB(t, t * (0.95 + ((i * 11) % 7) / 140), t * 0.92));
     makeCollider?.(x, y, z, rot, Array.isArray(scale) ? sv : scale, q);
   });
   mesh.castShadow = mesh.receiveShadow = true;
@@ -693,6 +605,8 @@ async function addMeshyPieces(scene, physics, rand) {
   // Village: thatched huts in a ring and tin-roof houses around the enterable house.
   const hutSpots = [[-14, -6, 0.6], [-9, -15, 0.2], [2, -17, 0], [13, -12, -0.5], [16, 2, -1.4], [-16, 6, 1.9], [9, 14, 3.4], [-22, -12, 1], [21, -6, 2]];
   const hutScale = 2.6;
+  house.mat = weathered(house.mat, { grime: 0.45, moss: 0.05, streaks: 0.5, earth: 0.62 });
+  hut.mat = weathered(hut.mat, { grime: 0.4, moss: 0.05, streaks: 0.3, earth: 0.42 });
   // Every hut and house can be entered through its door (kit/doors.js).
   const enter = (model, spec) => {
     model.mat = cutDoorway(model.mat, spec);
@@ -715,11 +629,11 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   const rand = makeRandom(9);
 
   // Late-afternoon sun, high enough for bright, clear light like the reference art.
-  const sunDir = new THREE.Vector3(-60, 48, -70);
-  const sky = buildSky(scene, sunDir);
+  const sunDir = SUN_DIR;
+  const sky = buildSky(scene, wind.time);
   scene.fog = new THREE.Fog('#f3dcb2', 110, 320);
 
-  const hemi = new THREE.HemisphereLight('#fff3e0', '#a8744a', 1.6);
+  const hemi = new THREE.HemisphereLight('#f4efe2', '#8f6a45', 0.7);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0d2', 3.4);
   sun.castShadow = true;
@@ -732,7 +646,7 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   sun.userData.offset = sunDir.clone().normalize().multiplyScalar(90);
   scene.add(sun, sun.target);
 
-  buildGround(scene, physics);
+  const mixAt = buildGround(scene, physics);
   // Everything else lives in a group that is hidden when the player is far
   // away (in the river valley), so it costs nothing there.
   const near = new THREE.Group();
@@ -751,7 +665,6 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   treeSpots.push([DSS.x + 12, DSS.z + 16, true]); // shade tree over the DSS canopy
   buildTrees(near, physics, rand, treeSpots);
   buildBushes(near, rand);
-  buildGrass(near, rand);
   const updateDust = buildDust(scene, rand);
 
   let updateSavanna = () => {};
@@ -765,6 +678,7 @@ export function buildWorld(scene, physics, { phone = false } = {}) {
   const hideBeyond = phone ? 110 : 200; // metres outside the savanna's edge
 
   return {
+    mixAt,
     sun,
     hemi,
     sky,

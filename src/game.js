@@ -5,6 +5,8 @@ import { createPlayer, loadCharacter, downloadStats } from './player.js';
 import { createInput } from './input.js';
 import { spawnHostiles } from './hostiles.js';
 import { createFx } from './fx.js';
+import { dressButtons, setIcon } from './ui/icons.js';
+import { createMinimap } from './minimap.js';
 import { createPopups, SHOUTS, THANKS, pick } from './popups.js';
 import { sound } from './sound.js';
 import { settings } from './settings.js';
@@ -23,6 +25,9 @@ import { buildValley, prepareValley } from './valley/build.js';
 import { buildLand, createAtmosphere, VALLEY_ORIGIN } from './land.js';
 import { createOaks } from './oaks.js';
 import * as VL from './valley/layout.js';
+import { installLook, skyLight } from './look.js';
+import { setAnisotropy, pending as pictures } from './kit/photo.js';
+import { createGrassField } from './grassfield.js';
 import { updateCulling } from './kit/chunks.js';
 import { treeAt } from './kit/crowns.js';
 import { tintSkin } from './skin.js';
@@ -70,8 +75,8 @@ async function start() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, isPhone ? 1.25 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  installLook(renderer);
+  setAnisotropy(Math.min(isPhone ? 4 : 8, renderer.capabilities.getMaxAnisotropy()));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -85,6 +90,7 @@ async function start() {
   const world = buildWorld(scene, physics, { phone: isPhone });
   if (isPhone) world.sky.scale.setScalar(0.75);
   const sun = world.sun;
+  skyLight(renderer, scene, world.sky);
   let updateCamp = () => {};
   buildCamp(scene, physics).then((f) => { updateCamp = f; }).catch((err) => console.error(err));
   await step('Joining the river valley', 0.35);
@@ -130,6 +136,17 @@ async function start() {
     return level == null ? null : { level, ground: land.height(x, z) };
   }
 
+  // Thick grass around the player wherever they are.
+  const inSquare = (x, z, o, h) => Math.abs(x - o.x) < h && Math.abs(z - o.z) < h;
+  const inValley = (x, z) => valley?.terrain && inSquare(x, z, VALLEY_ORIGIN, VL.HALF);
+  const groundMixAt = (x, z) => (inSquare(x, z, { x: 0, z: 0 }, 160) ? world.mixAt(x, z) : inValley(x, z) ? valley.terrain.mixAt(x - VALLEY_ORIGIN.x, z - VALLEY_ORIGIN.z) : land.mixAt(x, z));
+  const field = createGrassField({
+    scene, physics, phone: isPhone, waterAt,
+    groundAt: (x, z) => land.height(x, z),
+    mixAt: groundMixAt,
+    greenAt: (x, z) => 0.12 + 0.68 * THREE.MathUtils.smoothstep(z, 230, 460) + (Math.abs(x - riverX(z)) < 16 && z < 160 ? 0.5 : 0),
+  });
+
   await step('Loading characters', 0.5);
   // Arrival point: on the dirt road south of the village, facing it.
   const spawn = new THREE.Vector3(roadX(34), groundHeight(roadX(34), 34), 34);
@@ -158,7 +175,7 @@ async function start() {
   // Ten hostiles; the mission places them (four roaming, six at the site).
   const hostiles = spawnHostiles(scene, {
     heightAt: surfaceAt, physics, fx, site: { x: siteCentre[0], z: siteCentre[1] },
-    onShootPlayer: (damage) => combat?.hurt(damage),
+    onShootPlayer: (damage, from) => combat?.hurt(damage, from),
     onDefeated: (u) => {
       mission?.onDefeated(u);
       popups.show(above(u.model, 2.1), `+${RULES.ammoDrop} ammo`, { kind: 'score', secs: 1.3, lift: 0.9 });
@@ -186,6 +203,7 @@ async function start() {
   // Air entry from the cargo plane (chosen per mission).
   const airdrop = createAirDrop({ scene, physics, player, fx, heightAt: surfaceAt, waterAt, hurt: (n) => combat.hurt(n), onLand: () => mission?.arrive() });
   const promptEl = document.getElementById('prompt');
+  dressButtons();
   const jumpBtnEl = document.getElementById('jump-btn');
   const climbHint = document.getElementById('climb-hint');
   let climbCheck = 0, canClimb = false;
@@ -204,8 +222,8 @@ async function start() {
   // Weapon selector: Gun shows Fire, Aim and Reload; Unarmed turns Fire into Punch.
   const setWeaponUi = (w) => {
     for (const k of ['gun', 'cutlass', 'unarmed']) document.getElementById(`weapon-${k}`).classList.toggle('on', w === k);
-    document.getElementById('fire-btn').textContent = { gun: 'Fire', cutlass: 'Slash', unarmed: 'Punch' }[w];
-    document.getElementById('aim-btn').textContent = w === 'unarmed' ? 'Kick' : 'Aim';
+    setIcon(document.getElementById('fire-btn'), ...{ gun: ['fire', 'Fire'], cutlass: ['slash', 'Slash'], unarmed: ['punch', 'Punch'] }[w]);
+    setIcon(document.getElementById('aim-btn'), ...(w === 'unarmed' ? ['kick', 'Kick'] : ['aim', 'Aim']));
   };
   input.onWeapon(setWeaponUi);
 
@@ -240,7 +258,7 @@ async function start() {
       const ok = await Promise.race([oaks.ready.catch(() => false), new Promise((r) => setTimeout(() => r(false), 20000))]);
       if (ok) oaks.scatter(seed, avoid);
     },
-    getDss: () => dss, valleyReady: Promise.all([valleyReady, world.ready]), land, roadX, surfaceAt, waterAt, origin: VALLEY_ORIGIN, isTouch: input.isTouch,
+    getDss: () => dss, valleyReady: Promise.all([valleyReady, world.ready, Promise.race([Promise.all(pictures), new Promise((r) => setTimeout(r, 25000))])]), land, roadX, surfaceAt, waterAt, origin: VALLEY_ORIGIN, isTouch: input.isTouch,
     look: (y, p) => { yaw = y; pitch = p; },
   });
 
@@ -461,6 +479,12 @@ async function start() {
       for (const part of player.parts) part.traverse((o) => o.layers.set(close ? 1 : 0));
     }
     camera.lookAt(camTarget);
+    // Recoil: the view jolts back (never off target). Wider when running or
+    // driving fast, tighter when aiming.
+    const kick = combat.stats.kick ?? 0;
+    if (kick > 0) { camera.translateZ(kick * 0.05); camera.rotateZ((combat.stats.shots % 2 ? 1 : -1) * kick * 0.004); }
+    const wantFov = car ? 60 + Math.min(12, Math.abs(car.speed) * 0.7) : air ? 62 : player.state.aiming ? 52 : player.speed > 3 ? 65 : 60;
+    if (Math.abs(camera.fov - wantFov) > 0.05) { camera.fov = THREE.MathUtils.damp(camera.fov, wantFov, 7, dt || 0.016); camera.updateProjectionMatrix(); }
     // Grenade blasts shake the camera.
     const sh = grenades?.shake ?? 0;
     if (sh > 0) {
@@ -484,9 +508,28 @@ async function start() {
 
   // Settings: graphics quality (resolution and shadows) and camera speed.
   let lookSpeed = 1;
+  // Keeps the game smooth by itself: when frames take too long the picture is
+  // drawn a little smaller, and sharpened again when there is time to spare.
+  let baseRatio = 1, autoK = 1, bestK = 1, frames = 0, spent = 0, easy = 0;
+  function autoQuality(dt) {
+    if (dt > 0.25) return;              // a pause or a tab switch, not a slow frame
+    frames++; spent += dt;
+    if (spent < 1.5) return;
+    const ms = (spent / frames) * 1000;
+    frames = spent = 0;
+    let k = autoK;
+    if (ms > 30) { bestK = Math.max(0.6, autoK - 0.01); k = Math.max(0.6, autoK - (ms > 45 ? 0.2 : 0.1)); easy = 0; }
+    else if (ms < 19 && autoK < bestK && ++easy > 3) { k = Math.min(bestK, autoK + 0.05); easy = 0; }
+    // Still slow at the smallest size: shadows are redrawn every other frame.
+    renderer.shadowMap.autoUpdate = !(k <= 0.7);
+    if (k !== autoK) { autoK = k; renderer.setPixelRatio(baseRatio * k); resize(); }
+  }
+  let odd = false;
   settings.onChange((st) => {
     const ratio = { low: isPhone ? 0.85 : 1, medium: isPhone ? 1.25 : 2, high: 2 }[st.graphics] ?? 1.25;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    baseRatio = Math.min(devicePixelRatio, ratio);
+    autoK = 1; bestK = 1;
+    renderer.setPixelRatio(baseRatio);
     sun.castShadow = st.graphics !== 'low';
     resize();
     lookSpeed = st.sensitivity;
@@ -497,7 +540,9 @@ async function start() {
   let acc = 0;
   renderer.setAnimationLoop(() => {
     if (!playing) return;
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const real = clock.getDelta(), dt = Math.min(real, 0.1);
+    if (!mission.paused) autoQuality(real);
+    if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = (odd = !odd);
     input.update();
     acc += dt;
     if (mission.paused) acc = 0;   // pause freezes the game (and the descent timer)
@@ -513,6 +558,25 @@ async function start() {
     updateCamera(dt);
     renderer.render(scene, camera);
   });
+
+  const minimap = createMinimap({ mixAt: groundMixAt, waterAt, groundAt: (x, z) => land.height(x, z) });
+  const busyAir = () => airdrop.active;
+  // Dust behind running feet and wheels, and on landing (not in water).
+  let dustT = 0, wasAir = false;
+  const dustAt = new THREE.Vector3();
+  function kickDust(dt) {
+    const car = vehicles.driving, w = waterAt(player.position.x, player.position.z);
+    if (airdrop.active || (w && w.level > player.position.y) || mission.paused) return;
+    dustT -= dt;
+    if (car) {
+      if (Math.abs(car.speed) > 3 && dustT <= 0) { dustT = 0.06; dustAt.copy(car.pos).y -= car.half.h; dustAt.x -= Math.sin(car.heading) * 1.4; dustAt.z -= Math.cos(car.heading) * 1.4; fx.dust(dustAt, 2); }
+      return;
+    }
+    if (player.state.mode !== 'ground') return;
+    if (wasAir && player.grounded !== false) fx.dust(player.position, 3);
+    wasAir = player.grounded === false;
+    if (player.speed > 3 && !wasAir && dustT <= 0) { dustT = 0.17; fx.dust(player.position, 0); }
+  }
 
   function updateScene(dt, inp = input) {
     world.update(dt, player.position);
@@ -533,9 +597,16 @@ async function start() {
     if (Math.abs(camera.far - far) > 5) { camera.far = far; camera.updateProjectionMatrix(); }
     updateCulling(camera.position);
     oaks.update(dt, camera.position);
+    if (!airdrop.active || airdrop.altitude < 25) field.update(camera.position, player.position);
     updateCamp(dt);
     mission.update(dt, inp);
     popups.update(dt);
+    kickDust(dt);
+    minimap.update(dt, busyAir() || mission.paused || !mission.ready ? null : {
+      player: player.position, facing: player.facing, yaw, target: mission.target,
+      supplies: pickups.items.filter((k) => !k.used), friends: captives.units.filter((c) => c.state === 'following').map((c) => c.model.position),
+      hostiles: hostiles.units.filter((u) => u.state === 'alert').map((u) => u.model.position),
+    });
     if (mission.paused) { input.cancelAutoRun(); return; }
     hostiles.update(dt, player);
     combat.update(dt, inp);
@@ -565,7 +636,7 @@ async function start() {
         && !!player.findLedge(new THREE.Vector3(Math.sin(player.facing), 0, Math.cos(player.facing)));
       if (can !== canClimb) {
         canClimb = can;
-        jumpBtnEl.textContent = can ? 'Climb' : 'Jump';
+        setIcon(jumpBtnEl, ...(can ? ['climb', 'Climb'] : ['jump', 'Jump']));
         jumpBtnEl.classList.toggle('climb', can);
         if (!input.isTouch) { climbHint.hidden = !can; }
       }
@@ -589,8 +660,8 @@ async function start() {
 
   // Handy for debugging from the browser console.
   window.game = {
-    scene, camera, player, physics, renderer, RAPIER,
-    captives, valley, land, surfaceAt, oaks, hostiles, combat, pickups, grenades, vehicles, airdrop, mission, input,
+    scene, camera, player, physics, renderer, RAPIER, get autoK() { return autoK; },
+    captives, valley, land, surfaceAt, oaks, field, hostiles, combat, pickups, grenades, vehicles, airdrop, mission, input,
     get aimLock() { return aimLock; },
     get dss() { return dss; },
     look(y, p) { yaw = y; pitch = p; },

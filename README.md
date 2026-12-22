@@ -39,7 +39,7 @@ All the models below, with rigs and motions, can be explored in 3D at https://9j
 | Male Soldier (woodland patrol) | `public/models/Male_Soldier_Woodland_mobile.glb` | 1,775,440 B (SHA256 `a7dbc2a2…ea94a`), 15,482 tris, 1 material, 1024 px texture. Meshy gen `01a13167-12d0-7284-a430-27acc3af6563`, rig `01a13169-0bbd-71f9-a007-10def49e2b80`, 35 credits | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Loads, walks, runs. Tested in desktop Chromium only |
 | Female Vigilante (street guard) | `public/models/Female_Vigilante_Street_mobile.glb` | 714,192 B (SHA256 `0de148ca…05f8`), 15,530 tris, 1 material, 1024 px texture. Meshy gen `01a13d08-f3d9-7243-a2c3-e6b304f526e1`, rig `01a13d0a-b2e9-71a3-8724-6b689f45bcb2`, 35 credits (15 Oct) | 1.70 m | same 24 joints | ReferencePose, Walk, Run (+ all shared clips) | Walk, run, jump, crouch, punch, kick, aim, climb, swim tested in desktop Chromium (phone emulation) |
 | Male Vigilante (community patrol) | `public/models/Male_Vigilante_Patrol_mobile.glb` | 711,380 B (SHA256 `c63d208e…078d`), 15,453 tris, 1 material, 1024 px texture. Meshy gen `01a13d08-fb68-7011-9682-89cdf7f31768`, rig `01a13d0a-b8d3-74a2-981b-682096d12169`, 35 credits (15 Oct) | 1.80 m | same 24 joints | ReferencePose, Walk, Run (+ all shared clips) | Walk, run, jump, crouch, punch, aim tested in desktop Chromium (phone emulation) |
-| Hostile North 01, Olive Jacket | `public/models/hostiles/Hostile_North_01_OliveJacket.glb` | 1,664,884 B (SHA256 `d8266a3b…488f`), 15,488 tris. Gen `01a1317c-3cc1-7433-9595-dfb8eab09d37`, rig `01a1317d-d740-75a0-9439-fa74b07324d8`, 35 credits | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Stands in village. Rifle is part of the mesh |
+| Hostile North 01, Olive Jacket | `public/models/hostiles/Hostile_North_01_OliveJacket.glb` | Remade 22 Dec with free arms: 1,010,524 B before compression (433,016 B now), 15,000 tris. Picture `01a29f66-a8ec-764e-9c2a-66b294d1ad19`, gen `01a29f67-29ef-7353-a902-26a904ea1797`, rig `01a29f67-b1e1-7114-bc72-8effefc98ea9`, 39 credits (first version 35) | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Holds the separate `Rifle.glb` |
 | Hostile North 02, Dark Robe | `public/models/hostiles/Hostile_North_02_DarkRobe.glb` | 1,685,476 B (SHA256 `ca4a9ba6…240f`), 15,195 tris. Gen `01a1317c-3cd0-7748-9306-e68bd9721493`, rig `01a1317d-fd1b-7370-b8ee-b6a7d0667223`, 35 credits | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Stands in village. Rifle is part of the mesh |
 | Hostile North 03, Black Scarf | `public/models/hostiles/Hostile_North_03_BlackScarf.glb` | 1,750,280 B (SHA256 `2317a2b3…f71d`), 15,471 tris. Gen `01a1317c-3cbb-773b-a70e-13ca9fbc003d`, rig `01a1317d-ff94-7210-b88d-4e0bcca7cabb`, 35 credits | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Stands in village. Rifle is part of the mesh |
 | Hostile North 04, Sand Robe | `public/models/hostiles/Hostile_North_04_SandRobe.glb` | 1,660,532 B (SHA256 `9786727a…c9b2`), 14,644 tris. Gen `01a1317c-3cd7-7577-bfde-db06ea0fb1fe`, rig `01a1317e-0419-711a-8bc8-687237043e0a`, 35 credits | 1.80 m | same 24 joints | ReferencePose, Walk, Run | Stands in village. Rifle is part of the mesh |
@@ -75,6 +75,28 @@ Air drop clips in `public/models/anims/Air_Anims.glb` (78 KB): Rope_Hang_Idle (u
 Melee clips in `public/models/anims/Melee_Anims.glb` (61 KB): Right_Hand_Sword_Slash (cutlass, arms only, hit at 0.5 s clip time) and Spartan_Kick (whole body, hit at 0.55 s), Meshy animation task `01a13664-3ec4-7077-90c1-9b0905fec7aa` on the same rig (2 × 3 = 6 credits).
 
 Movement clips in `public/models/anims/Move_Anims.glb` (113 KB): Regular_Jump (action 466; played from take-off at 0.42 s, held tucked at 0.85 s while airborne, rotations only so the physics does the rising) and Chair_Sit_Idle_M (action 33; the motorbike rider, Meshy has no riding clip), Meshy animation task `01a139ec-871c-7206-b786-b5aa8078b56b` on the same rig (2 × 3 = 6 credits, 14 Oct).
+
+## Ground, bark and plant pictures (`public/tex/`, 22 Dec, 64 credits)
+Meshy text-to-image (nano-banana-3, 4 credits each), prepared by `tools/tex-prep.py` at 1024 px (fronds 1024×512), 5.5 MB in all.
+
+| File | Task |
+|---|---|
+| `g_soil.webp` | `01a29f59-00f5-76d9-84df-61aae045fd75` |
+| `g_grass.webp` | `01a29f59-0153-7727-a3b5-f7a6d4678102` |
+| `g_laterite.webp` | `01a29f59-0161-776a-8df9-29b62a950e13` |
+| `g_litter.webp` | `01a29f59-0163-7187-8119-03d36454b756` |
+| `g_rock.webp` | `01a29f59-0176-776e-a9f2-1e482ea96777` |
+| `b_acacia.webp` | `01a29f59-0150-705c-b77c-4e90a08d1d75` |
+| `b_palm.webp` | `01a29f59-0163-7184-80b1-09e35d207689` |
+| `f_grassdry.webp` | `01a29f59-0155-72cc-806f-eba6e453c9dc` |
+| `f_grassgreen.webp` | `01a29f59-366d-773d-b4c0-d1fdc0b2012e` |
+| `f_acacia.webp` | `01a29f59-3688-7552-8c70-db39cc80e860` |
+| `f_broadleaf.webp` | `01a29f59-36ad-751d-9acc-aa21632a2d77` |
+| `f_shrub.webp` | `01a29f59-379b-7320-82c2-d4b93611c8b1` |
+| `f_fern.webp` | `01a29f59-37a4-742c-8b13-3aef61507f6f` |
+| `f_taro.webp` | `01a29f59-36b8-745b-89af-6150c89f54a0` |
+| `f_palmfrond.webp` | `01a29f59-3774-75ea-a503-d9e3cf3ebc52` |
+| `f_banana.webp` | `01a29f59-4684-7300-965d-16812058342d` |
 
 ## UI images (`public/ui/`, no Meshy credits)
 From the owner's uploads: `bg/01`–`13`, `03A`–`03D` are the HiFi board frames with the baked buttons painted out (OpenCV inpainting); `bg/05`–`10` and the briefing scenes (`savanna-village`, `savanna-kopjes`, `rock-arch`, `forest-trail`, `terraces`, `wetland`, `cargo-ramp`) are the clean scenery references; `drone` is the board 12 compound view. `portraits/` are crops of the board cards (male, female, male hunter, male soldier); `female-hunter`, `female-soldier`, `female-vigilante` and `male-vigilante` are crops of the front view of the owner's character sheets (15 Oct). `captives/01`–`10` are face crops of the approved hostage sheets (030–039). `items/` are the owner's item images with the black background made transparent. WebP, about 4.6 MB in total, loaded per screen.

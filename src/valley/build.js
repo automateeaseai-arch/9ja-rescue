@@ -728,6 +728,7 @@ export async function buildValley(world, physicsWorld, { phone = false, step = a
     surfaceAt: (x, z, y) => surfaceAt(x - origin.x, z - origin.z, y),
     groundAt: (x, z) => groundAt(x - origin.x, z - origin.z),
     // Valley-local helpers (tests and tools).
+    terrain,
     local: { groundAt, surfaceAt, cave, shape, boardwalkPaths },
     toWorld: (x, z) => W(x, z),
     caveDim: 0,

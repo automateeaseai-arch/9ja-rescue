@@ -676,6 +676,7 @@ export async function createPlayer(scene, physics, spawn, opts = {}) {
     findLedge: (dir) => findLedge(body.translation(), dir),
     get facing() { return facing; },
     get speed() { return speed; },
+    get grounded() { return grounded; },
     get aimWeight() { return aim; },
     state,
     // Where shots leave from: the right hand, a little forward.
