@@ -192,7 +192,7 @@ async function start() {
   });
   const captives = createCaptives(scene, {
     heightAt: surfaceAt, onDiscover: (c) => mission?.onDiscover(c),
-    onFreed: (c) => popups.show(above(c.model, 2.0), pick(THANKS)(c.first ?? c.name, c.name), { kind: 'thanks', secs: 3.5 }),
+    onFreed: (c) => popups.show(above(c.model, 2.0), pick(THANKS)(c.first ?? c.name, c.name.replace(/ \(.*\)/, '')), { kind: 'thanks', secs: 3.5 }),
   });
   grenades = createGrenades({ scene, physics, camera, player, hostiles, fx, waterAt, hurtPlayer: (n) => combat.hurt(n) });
   const throwBtn = document.getElementById('throw-btn');

@@ -87,6 +87,7 @@ River Valley (south of the savanna, reached by the road over the escarpment): ra
 - `oak-prep.mjs`: makes `models/env/Oak.glb` from the converted oak download (near/far copies, leaf seeds).
 - `recolor.mjs`: shifts strongly red texture pixels to rust (used on the plantation roof).
 - `deploy-pages.sh`: builds the web version and force-pushes it to `gh-pages` (GitHub Pages).
+- `promo/` (24 Dec): upright 720×1280 promo videos from real play. Copy it to a scratch folder, dev server on 5181, `node cap.cjs <scene> [stride]` (shots in `scenes.cjs`), `cards.py` (captions, end card), `make.py` (joins with music from `reel-music.py`).
 - `build-share.sh <outdir>`: builds the artifact copy (models as `.glb.b64.txt`, because artifacts can't serve `.glb`). Publish `<outdir>/page.html` with its `assets/` and `models/` files.
 - All models share Meshy's 24-joint skeleton, face +Z (characters) and use metres. Vehicles' fronts point along local -X.
 - Meshy animation library IDs: https://docs.meshy.ai/en/api/animation-library. Use `action_ids` (3 credits each) on a rig task. Meshy rig tasks expire: the current Female Soldier rig is `01a13561-eb82-75c4-92a3-b19eb0f45746` (13 Oct); if it is gone, re-rig an unskinned copy (5 credits).
@@ -132,6 +133,9 @@ River Valley (south of the savanna, reached by the road over the escarpment): ra
 
 ## Owner asked to be reminded later (14 Oct)
 - **Music:** dropped for now by the owner (14 Oct).
+
+## Audience (24 Dec)
+- CrazyGames rejected the game (reason not seen yet). Owner: "I just need an audience". Three promo videos delivered. Offered, not yet asked for: one-tap quick start, billboards for sponsors, a Y8 version (owner must open the account).
 
 ## Open decision (14 Oct)
 - **Making money:** offered Paystack/Flutterwave shop for RP and items (suggested first), rewarded ads (second), game portals (Poki/CrazyGames), brand sponsors. Owner will get back.
